@@ -92,7 +92,7 @@ form h2 {
 {{range $file := .Files}}
     <li>
         <img src="{{$root}}{{$file.Icon}}">
-        <a href="{{$file.Link}}">{{$file.Name}}</a>
+        <a href="./{{$file.Link}}">{{$file.Name}}</a>
         <span>{{$file.Annotation}}</span>
     </li>
 {{end}}

@@ -108,9 +108,13 @@ func (f *fancyDirectoryIndex) Open(name string) (http.File, error) {
 				fp.Close()
 				return header[:]
 			}
+			fileLink := file.Name()
+			if file.IsDir() {
+				fileLink += "/"
+			}
 			fileList = append(fileList, fileContentsFragment{
 				Name:       file.Name(),
-				Link:       file.Name(),
+				Link:       fileLink,
 				Icon:       getIconURI(file, headerGetter),
 				Annotation: util.SizeToHumanReadableSize(file.Size()),
 			})
