@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -24,6 +25,40 @@ import (
 
 	"go.pberndt.com/iwebd/util"
 )
+
+// Fixup for a bug in FileHandler: If a directory has a colon, we must not redirect
+// to the basename, since it'd be interpreted as an absolute URL
+type fileServerWithFixedRedirectT struct {
+	root http.FileSystem
+	h    http.Handler
+}
+
+func (f fileServerWithFixedRedirectT) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	upath := r.URL.Path
+	if !strings.HasPrefix(upath, "/") {
+		upath = "/" + upath
+		r.URL.Path = upath
+	}
+	file, err := f.root.Open(upath)
+	if err == nil {
+		defer file.Close()
+		d, err := file.Stat()
+		if err == nil {
+			if d.IsDir() && upath[len(upath)-1] != '/' {
+				newPath := "./" + path.Base(upath) + "/"
+				w.Header().Set("Location", newPath)
+				w.WriteHeader(http.StatusMovedPermanently)
+				return
+			}
+		}
+	}
+
+	f.h.ServeHTTP(w, r)
+}
+func fileServerWithFixedRedirect(root http.FileSystem) http.Handler {
+	server := http.FileServer(root)
+	return &fileServerWithFixedRedirectT{root, server}
+}
 
 // Generate a TAR archive for a given directory
 func archive(w http.ResponseWriter, r *http.Request) {
@@ -208,7 +243,7 @@ func Serve(cmd *cobra.Command, args []string) {
 	if liveReload {
 		m.HandleFunc("/.well-known/live-reload", LiveReloadFeed)
 	}
-	m.Handle("/", http.FileServer(&fancyDirectoryIndex{http.Dir("./"), readOnly, liveReload}))
+	m.Handle("/", fileServerWithFixedRedirect(&fancyDirectoryIndex{http.Dir("./"), readOnly, liveReload}))
 
 	var defaultPort uint16
 	if useTls {
