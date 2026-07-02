@@ -30,18 +30,18 @@ func renderDirectoryIndexPage(dirName string, files []fileContentsFragment, Read
 		Name string
 	}
 	type TemplateInput struct {
-		DirName       string
-		RelativeRootDir  string
-		DirComponents []TemplateInputDirComponent
-		Files         []fileContentsFragment
-		ReadOnly      bool
+		DirName         string
+		RelativeRootDir string
+		DirComponents   []TemplateInputDirComponent
+		Files           []fileContentsFragment
+		ReadOnly        bool
 	}
 	var components []TemplateInputDirComponent
 	link := ""
 	splitDirName := strings.Split(dirName, "/")
 	relativeRootDir := "."
 	if len(splitDirName) > 2 {
-		relativeRootDir = relativeRootDir + strings.Repeat("/..", len(splitDirName) - 2)
+		relativeRootDir = relativeRootDir + strings.Repeat("/..", len(splitDirName)-2)
 	}
 	for i, part := range splitDirName {
 		link = link + part + "/"
@@ -55,11 +55,11 @@ func renderDirectoryIndexPage(dirName string, files []fileContentsFragment, Read
 	}
 
 	input := TemplateInput{
-		DirName:       dirName,
+		DirName:         dirName,
 		RelativeRootDir: relativeRootDir,
-		DirComponents: components,
-		Files:         files,
-		ReadOnly:      ReadOnly,
+		DirComponents:   components,
+		Files:           files,
+		ReadOnly:        ReadOnly,
 	}
 
 	builder := strings.Builder{}

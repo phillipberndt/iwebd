@@ -90,9 +90,9 @@ func LiveReloadFeed(w http.ResponseWriter, r *http.Request) {
 	w.(http.Flusher).Flush()
 
 	select {
-	case <- watcher.Events:
+	case <-watcher.Events:
 		break
-	case <- r.Context().Done():
+	case <-r.Context().Done():
 		break
 	}
 

@@ -16,8 +16,8 @@ import (
 )
 
 type fancyDirectoryIndex struct {
-	parentFS http.FileSystem
-	readOnly bool
+	parentFS   http.FileSystem
+	readOnly   bool
 	liveReload bool
 }
 

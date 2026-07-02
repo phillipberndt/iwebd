@@ -9,7 +9,7 @@ import (
 
 type statusCatcher struct {
 	http.ResponseWriter
-    http.Flusher
+	http.Flusher
 	Status int
 }
 
@@ -24,7 +24,7 @@ func WithHttpLogging(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := &statusCatcher{
 			ResponseWriter: w,
-            Flusher: w.(http.Flusher),
+			Flusher:        w.(http.Flusher),
 		}
 		h.ServeHTTP(s, r)
 
