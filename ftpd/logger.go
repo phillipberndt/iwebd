@@ -1,6 +1,8 @@
 package ftpd
 
 import (
+	"sync"
+
 	"go.pberndt.com/iwebd/util"
 )
 
@@ -12,6 +14,7 @@ type cmdPair struct {
 // Logger for ftp server
 type logger struct{
 	last map[string]cmdPair
+	mu sync.Mutex
 }
 
 // Returns a Logger for goftp that forwards logs
@@ -32,10 +35,15 @@ func (l *logger) Printf(sessionID string, format string, v ...interface{}) {
 	util.Log.Info("%s " + format, args...)
 }
 func (l *logger) PrintCommand(sessionID string, command string, params string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.last[sessionID] = cmdPair{command, params}
 }
 func (l *logger) PrintResponse(sessionID string, code int, message string) {
+	l.mu.Lock()
 	cmd := l.last[sessionID]
+	l.mu.Unlock()
+
 	if code / 100 > 3 /* Error */ || code / 10 == 25 /* File modification */ {
 		util.Log.Info("%s %-5s %-20s → %d %s", sessionID, cmd.command, cmd.params, code, message)
 	}
