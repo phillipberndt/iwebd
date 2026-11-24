@@ -58,8 +58,12 @@ func Serve(cmd *cobra.Command, args []string) {
 		}
 	}
 
+	var handler http.Handler = h
+	if readOnly {
+		handler = readOnlyHandler(h)
+	}
 	s := &http.Server{
-		Handler: httpd.WithHttpLogging(httpd.WithAuth(h, auth)),
+		Handler: httpd.WithHttpLogging(httpd.WithAuth(handler, auth)),
 		TLSConfig: tlsConfig,
 	}
 
@@ -84,6 +88,7 @@ func Serve(cmd *cobra.Command, args []string) {
 
 	util.WaitToQuit(quitNotifier)
 
-	ctx, _ := context.WithTimeout(context.Background(), 5 * time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5 * time.Second)
+	defer cancel()
 	s.Shutdown(ctx)
 }
