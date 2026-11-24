@@ -4,13 +4,13 @@
 package dlnad
 
 import (
-	_ "io"
 	"log"
 	"net"
 	"path/filepath"
 	"time"
 
 	"github.com/anacrolix/dms/dlna/dms"
+	alog "github.com/anacrolix/log"
 	"github.com/spf13/cobra"
 
 	"go.pberndt.com/iwebd/util"
@@ -36,15 +36,17 @@ func Serve(cmd *cobra.Command, args []string) {
 
 	// Configure DMS
 	no_ffmpeg, _ := cmd.Flags().GetBool("no-ffmpeg")
-	_, ipNet, _ := net.ParseCIDR("0.0.0.0/0")
+	_, ipv4, _ := net.ParseCIDR("0.0.0.0/0")
+	_, ipv6, _ := net.ParseCIDR("::/0")
 	path, _ := filepath.Abs("./")
 	s := &dms.Server{
 		RootObjectPath: path,
 		NotifyInterval: 30 * time.Second,
-		AllowedIpNets: []*net.IPNet{ipNet},
+		AllowedIpNets: []*net.IPNet{ipv4, ipv6},
 		NoTranscode: no_ffmpeg,
 		NoProbe: no_ffmpeg,
 		HTTPConn: listener,
+		Logger: alog.Default.WithNames("dlna"),
 	}
 	log.Default().SetOutput(util.Log)
 	log.Default().SetFlags(0)

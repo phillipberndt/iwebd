@@ -5,6 +5,7 @@ go 1.25.4
 require (
 	facette.io/natsort v0.0.0-20181210072756-2cd4dd1e2dcb
 	github.com/anacrolix/dms v1.7.2
+	github.com/anacrolix/log v0.17.0
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/mattn/go-isatty v0.0.20
 	github.com/oleksandr/bonjour v0.0.0-20210301155756-30f43c61b915
@@ -16,7 +17,6 @@ require (
 require (
 	github.com/anacrolix/ffprobe v1.1.0 // indirect
 	github.com/anacrolix/generics v0.1.0 // indirect
-	github.com/anacrolix/log v0.17.0 // indirect
 	github.com/bradfitz/iter v0.0.0-20190303215204-33e6a9893b0c // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/miekg/dns v1.1.68 // indirect
