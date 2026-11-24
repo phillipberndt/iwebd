@@ -1,0 +1,555 @@
+package httpd
+
+import (
+	"archive/tar"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"facette.io/natsort"
+
+	"go.pberndt.com/iwebd/util"
+)
+
+// Hidden partial uploads untouched for this long are removed when their
+// directory is listed.
+const partialMaxAge = 7 * 24 * time.Hour
+
+// Partial uploads currently being written to, so that a client retrying a
+// chunk while its earlier attempt still runs can't interleave the two.
+var uploadsInProgress sync.Map
+
+// Uploads completed in the last hour, by partial path, so that a client that
+// missed the reply to its last chunk is told it is done instead of starting over
+var recentUploads sync.Map
+
+type recentUpload struct {
+	status uploadStatus
+	time   time.Time
+}
+
+// A request body that fails after 30s without data, so that a connection that
+// silently died doesn't block its upload until TCP gives up
+type idleTimeoutReader struct {
+	r  io.Reader
+	rc *http.ResponseController
+}
+
+func (r idleTimeoutReader) Read(p []byte) (int, error) {
+	r.rc.SetReadDeadline(time.Now().Add(30 * time.Second))
+	return r.r.Read(p)
+}
+
+// Handler for file access, with what a request may do taken from its access.
+//
+// Endpoints:
+//
+//	GET  /<path>                          file, or directory listing
+//	GET  /.well-known/archive/<dir>       tar of dir
+//	POST /.well-known/archive/<dir>       tar of the form's "name" entries in dir
+//	GET  /.well-known/upload/<path>?size=&mtime=           {"offset": 123}: bytes received so far
+//	PUT  /.well-known/upload/<path>?size=&mtime=&offset=   append body, see uploadChunk
+//	POST /.well-known/upload              multipart form upload (no JavaScript)
+//	POST /.well-known/mkdir               path=<new dir>
+//	POST /.well-known/rename              path=<old>&name=<new base name>
+//	POST /.well-known/delete              path=<file or dir>
+func NewFileHandler() *http.ServeMux {
+	m := http.NewServeMux()
+	m.HandleFunc("/.well-known/icons/", ServeIcon)
+	m.HandleFunc("/.well-known/archive/", archive)
+	m.HandleFunc("/.well-known/upload/", uploadChunk)
+	m.HandleFunc("POST /.well-known/upload", uploadForm)
+	m.HandleFunc("POST /.well-known/mkdir", mkdir)
+	m.HandleFunc("POST /.well-known/rename", rename)
+	m.HandleFunc("POST /.well-known/delete", remove)
+	m.HandleFunc("/", serve)
+	return m
+}
+
+func shortHash(parts ...string) string {
+	h := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(h[:8])
+}
+
+func randomToken() string {
+	var b [16]byte
+	rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	out, _ := json.Marshal(v)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(out)
+}
+
+func forbidden(w http.ResponseWriter) {
+	http.Error(w, "Forbidden", http.StatusForbidden)
+}
+
+// Serve a file or directory listing
+func serve(w http.ResponseWriter, r *http.Request) {
+	a := accessOf(r)
+	rel, ok := cleanRel(r.URL.Path)
+	if !ok {
+		http.Error(w, "Request for invalid path", http.StatusBadRequest)
+		return
+	}
+	f, err := a.root.Open(rel)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || (!info.IsDir() && strings.HasSuffix(r.URL.Path, "/")) {
+		http.NotFound(w, r)
+		return
+	}
+
+	if info.IsDir() {
+		if !strings.HasSuffix(r.URL.Path, "/") {
+			// With "./" so that a colon in the name isn't read as URL scheme
+			w.Header().Set("Location", "./"+url.PathEscape(path.Base(r.URL.Path))+"/")
+			w.WriteHeader(http.StatusMovedPermanently)
+			return
+		}
+		index, err := a.root.Open(path.Join(rel, "index.html"))
+		if err != nil {
+			listDirectory(w, a, rel, f)
+			return
+		}
+		defer index.Close()
+		f = index
+		if info, err = f.Stat(); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+
+	var content io.ReadSeeker = f
+	if a.liveReload && strings.HasSuffix(info.Name(), ".html") {
+		content = EmbedLiveReload(f)
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	http.ServeContent(w, r, info.Name(), info.ModTime(), content)
+}
+
+func listDirectory(w http.ResponseWriter, a *access, rel string, dir *os.File) {
+	// os.File.ReadDir, unlike Readdir, does not fail entirely at the first
+	// entry we are not allowed to stat(2).
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		http.Error(w, "Can not read directory", http.StatusInternalServerError)
+		return
+	}
+	var infos []fs.FileInfo
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil {
+			util.Log.Info("Can not read %s: %v", e.Name(), err)
+			continue
+		}
+		if e.Name()[0] == '.' {
+			if strings.HasSuffix(e.Name(), partialSuffix) && time.Since(info.ModTime()) > partialMaxAge {
+				a.root.Remove(path.Join(rel, e.Name()))
+			}
+			continue
+		}
+		infos = append(infos, info)
+	}
+	sort.Slice(infos, func(i, j int) bool {
+		if infos[i].IsDir() != infos[j].IsDir() {
+			return infos[i].IsDir()
+		}
+		return natsort.Compare(infos[i].Name(), infos[j].Name())
+	})
+	var files []fileContentsFragment
+	for _, info := range infos {
+		files = append(files, a.fragment(path.Join(rel, info.Name()), info))
+	}
+
+	dirName := "/"
+	if rel != "." {
+		dirName = "/" + rel + "/"
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write([]byte(renderDirectoryIndexPage(a, dirName, files)))
+}
+
+// Generate a TAR archive for a directory, or for the entries named in a POST
+// form's "name" fields
+func archive(w http.ResponseWriter, r *http.Request) {
+	a := accessOf(r)
+	dir, ok := cleanRel(strings.TrimPrefix(r.URL.Path, "/.well-known/archive"))
+	if !ok {
+		http.Error(w, "Request for invalid path", http.StatusBadRequest)
+		return
+	}
+	r.ParseForm()
+	names := r.PostForm["name"]
+	if len(names) == 0 {
+		names = []string{"."}
+	}
+	archiveName := path.Base(dir)
+	if dir == "." {
+		archiveName = "directory"
+	}
+
+	w.Header().Set("Content-Type", "application/tar")
+	w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(archiveName+".tar"))
+
+	fsys := a.root.FS()
+	archiveWriter := tar.NewWriter(w)
+	for _, name := range names {
+		start, ok := cleanRel(path.Join(dir, name))
+		if !ok {
+			continue
+		}
+		fs.WalkDir(fsys, start, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				util.Log.Info("Error copying %s: %v", p, err)
+				return nil
+			}
+			if strings.HasSuffix(p, partialSuffix) {
+				return nil
+			}
+			// Stat, unlike d.Info(), follows symlinks (within the root)
+			info, err := fs.Stat(fsys, p)
+			if err != nil || !info.Mode().IsRegular() {
+				return nil
+			}
+			header, err := tar.FileInfoHeader(info, "")
+			if err != nil {
+				return nil
+			}
+			header.Name = p
+			if dir != "." {
+				header.Name = strings.TrimPrefix(p, dir+"/")
+			}
+			f, err := fsys.Open(p)
+			if err != nil {
+				util.Log.Info("Error copying %s: %v", p, err)
+				return nil
+			}
+			defer f.Close()
+			archiveWriter.WriteHeader(header)
+			io.Copy(archiveWriter, f)
+			return nil
+		})
+	}
+	archiveWriter.Close()
+}
+
+// Reply of uploadChunk, e.g.
+//
+//	{"offset": 8388608}
+//	{"offset": 12345678, "path": "photos/a.jpg", "file": {...}, "top": {...}}
+type uploadStatus struct {
+	// Bytes the server has
+	Offset int64 `json:"offset"`
+	// Once complete: where the file ended up
+	Path string `json:"path,omitempty"`
+	// Once complete: listing entry for the file
+	File *fileContentsFragment `json:"file,omitempty"`
+	// Once complete: listing entry for what contains the file in the
+	// ?base= directory, e.g. the folder of a folder upload
+	Top *fileContentsFragment `json:"top,omitempty"`
+}
+
+// Resumable upload of one file.
+//
+// The file is identified by its target path and the size and mtime query
+// parameters. GET returns the bytes received so far. PUT with ?offset= equal
+// to that appends the request body. Once all bytes are there the file is moved
+// into place. A mismatching offset gets 409 with the actual offset.
+func uploadChunk(w http.ResponseWriter, r *http.Request) {
+	a := accessOf(r)
+	if !a.write {
+		forbidden(w)
+		return
+	}
+	q := r.URL.Query()
+	rel, ok := cleanRel(strings.TrimPrefix(r.URL.Path, "/.well-known/upload/"))
+	size, err := strconv.ParseInt(q.Get("size"), 10, 64)
+	if !ok || rel == "." || err != nil || size < 0 {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodPut {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	partial, err := a.partialPath(rel, shortHash(q.Get("size"), q.Get("mtime")), r.Method == http.MethodPut)
+	if r.Method == http.MethodGet && errors.Is(err, fs.ErrNotExist) {
+		// The target directory doesn't exist yet
+		writeJSON(w, http.StatusOK, uploadStatus{})
+		return
+	}
+	if err != nil {
+		util.Log.Error("Failed to prepare upload to %s: %v", rel, err)
+		http.Error(w, "Failed to prepare upload", http.StatusInternalServerError)
+		return
+	}
+	if v, ok := recentUploads.Load(partial); ok {
+		status := v.(recentUpload).status
+		if info, err := a.root.Stat(status.Path); err == nil && info.Size() == size {
+			writeJSON(w, http.StatusOK, status)
+			return
+		}
+	}
+
+	var offset int64
+	if info, err := os.Stat(partial); err == nil {
+		offset = info.Size()
+	}
+	if r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, uploadStatus{Offset: offset})
+		return
+	}
+	if _, busy := uploadsInProgress.LoadOrStore(partial, true); busy {
+		writeJSON(w, http.StatusConflict, uploadStatus{Offset: offset})
+		return
+	}
+	defer uploadsInProgress.Delete(partial)
+	if info, err := os.Stat(partial); err == nil {
+		offset = info.Size()
+	}
+	if q.Get("offset") != strconv.FormatInt(offset, 10) {
+		writeJSON(w, http.StatusConflict, uploadStatus{Offset: offset})
+		return
+	}
+
+	handle, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
+	if err != nil {
+		http.Error(w, "Couldn't open file for writing", http.StatusInternalServerError)
+		return
+	}
+	// Bytes received before a connection drops are kept, the client resumes after them
+	body := idleTimeoutReader{r.Body, http.NewResponseController(w)}
+	n, err := io.Copy(handle, io.LimitReader(body, size-offset+1))
+	offset += n
+	if err == nil && offset == size {
+		err = handle.Sync()
+	}
+	if cerr := handle.Close(); err == nil {
+		err = cerr
+	}
+	if offset > size {
+		os.Remove(partial)
+		http.Error(w, "More data than announced", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Failed to write file", http.StatusInternalServerError)
+		return
+	}
+	if offset < size {
+		writeJSON(w, http.StatusOK, uploadStatus{Offset: offset})
+		return
+	}
+
+	final := rel
+	if err := a.place(partial, rel); err != nil {
+		util.Log.Error("Failed to store upload to %s: %v", rel, err)
+		http.Error(w, "Failed to store file", http.StatusInternalServerError)
+		return
+	}
+	util.Log.Info("Uploaded a file to %s", final)
+	status := uploadStatus{Offset: offset, Path: final}
+	if info, err := a.root.Stat(final); err == nil {
+		f := a.fragment(final, info)
+		status.File = &f
+	}
+	if base, ok := cleanRel(q.Get("base")); ok {
+		status.Top = a.topFragment(base, final)
+	}
+	recentUploads.Range(func(k, v any) bool {
+		if time.Since(v.(recentUpload).time) > time.Hour {
+			recentUploads.Delete(k)
+		}
+		return true
+	})
+	recentUploads.Store(partial, recentUpload{status, time.Now()})
+	writeJSON(w, http.StatusOK, status)
+}
+
+// Multipart form upload, for browsers without JavaScript. Expects a "path"
+// field with the target directory, followed by "file" fields.
+func uploadForm(w http.ResponseWriter, r *http.Request) {
+	a := accessOf(r)
+	if !a.write {
+		forbidden(w)
+		return
+	}
+	reader, err := r.MultipartReader()
+	if err != nil {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	part, err := reader.NextPart()
+	if err != nil || part.FormName() != "path" {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	dirBytes, _ := io.ReadAll(io.LimitReader(part, 4096))
+	dir, ok := cleanRel(string(dirBytes))
+	if !ok {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+
+	var fileList []fileContentsFragment
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			http.Error(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+		if part.FormName() != "file" || part.FileName() == "" {
+			continue
+		}
+		rel, ok := cleanRel(path.Join(dir, path.Base(part.FileName())))
+		if !ok || rel == "." {
+			http.Error(w, "Invalid path", http.StatusBadRequest)
+			return
+		}
+		partial, err := a.partialPath(rel, randomToken(), true)
+		if err != nil {
+			http.Error(w, "Failed to prepare upload", http.StatusInternalServerError)
+			return
+		}
+		handle, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if err != nil {
+			http.Error(w, "Couldn't open file for writing", http.StatusInternalServerError)
+			return
+		}
+		_, err = io.Copy(handle, part)
+		if err == nil {
+			err = handle.Sync()
+		}
+		if cerr := handle.Close(); err == nil {
+			err = cerr
+		}
+		final := rel
+		if err == nil {
+			err = a.place(partial, rel)
+		}
+		if err != nil {
+			os.Remove(partial)
+			http.Error(w, "Failed to write file", http.StatusInternalServerError)
+			return
+		}
+		util.Log.Info("Uploaded a file to %s", final)
+		if top := a.topFragment(dir, final); top != nil {
+			fileList = append(fileList, *top)
+		}
+	}
+
+	if strings.Contains(r.Header.Get("Accept"), "application/json") {
+		writeJSON(w, http.StatusOK, fileList)
+		return
+	}
+	target := "/"
+	if dir != "." {
+		target += dir + "/"
+	}
+	w.Header().Set("Location", (&url.URL{Path: target}).String())
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+func mkdir(w http.ResponseWriter, r *http.Request) {
+	a := accessOf(r)
+	if !a.write {
+		forbidden(w)
+		return
+	}
+	rel, ok := cleanRel(r.PostFormValue("path"))
+	if !ok || rel == "." {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+	if err := a.root.Mkdir(rel, 0755); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			http.Error(w, "Already exists", http.StatusConflict)
+		} else {
+			http.Error(w, "Failed to create folder", http.StatusInternalServerError)
+		}
+		return
+	}
+	util.Log.Info("Created folder %s", rel)
+	info, err := a.root.Stat(rel)
+	if err != nil {
+		http.Error(w, "Failed to create folder", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.fragment(rel, info))
+}
+
+// Rename within the same directory. Never replaces an existing file.
+func rename(w http.ResponseWriter, r *http.Request) {
+	a := accessOf(r)
+	rel, ok := cleanRel(r.PostFormValue("path"))
+	name := r.PostFormValue("name")
+	if !ok || name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+		http.Error(w, "Invalid name", http.StatusBadRequest)
+		return
+	}
+	if !a.mayModify(rel) {
+		forbidden(w)
+		return
+	}
+	target := path.Join(path.Dir(rel), name)
+	if _, err := a.root.Lstat(target); err == nil {
+		http.Error(w, "Already exists", http.StatusConflict)
+		return
+	}
+	if err := a.root.Rename(rel, target); err != nil {
+		http.Error(w, "Failed to rename", http.StatusInternalServerError)
+		return
+	}
+	util.Log.Info("Renamed %s to %s", rel, target)
+	info, err := a.root.Stat(target)
+	if err != nil {
+		http.Error(w, "Failed to rename", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.fragment(target, info))
+}
+
+// Delete a file, or a directory with everything in it
+func remove(w http.ResponseWriter, r *http.Request) {
+	a := accessOf(r)
+	rel, ok := cleanRel(r.PostFormValue("path"))
+	if !ok {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+	if !a.mayModify(rel) {
+		forbidden(w)
+		return
+	}
+	if err := a.root.RemoveAll(rel); err != nil {
+		http.Error(w, "Failed to delete", http.StatusInternalServerError)
+		return
+	}
+	util.Log.Info("Deleted %s", rel)
+	w.WriteHeader(http.StatusNoContent)
+}

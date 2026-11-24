@@ -4,10 +4,9 @@ import (
 	"bytes"
 	_ "embed"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/url"
-	"strings"
+	"path/filepath"
 
 	"github.com/fsnotify/fsnotify"
 )
@@ -15,39 +14,16 @@ import (
 //go:embed liveReload.html
 var javascriptSnippet []byte
 
-type EmbeddedFile struct {
-	*bytes.Reader
-	f http.File
-}
+// Each feed holds an inotify instance, of which a user only gets a few
+// (128 on most systems), so limit how many can be open at a time.
+var liveReloadFeeds = make(chan struct{}, 32)
 
-type FakeInfo struct {
-	fs.FileInfo
-	sz int64
-}
-
-func (f FakeInfo) Size() int64 {
-	return f.sz
-}
-
-func (f EmbeddedFile) Readdir(count int) ([]fs.FileInfo, error) { return nil, nil }
-func (f EmbeddedFile) Stat() (fs.FileInfo, error) {
-	st, err := f.f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	return FakeInfo{st, st.Size() + int64(len(javascriptSnippet))}, nil
-}
-func (f EmbeddedFile) Close() error { return nil }
-
-func EmbedLiveReload(f http.File) http.File {
+// Add the live reload script to an HTML file, before its </body>. Returns
+// the file unchanged if it has none.
+func EmbedLiveReload(f io.ReadSeeker) io.ReadSeeker {
 	data, err := io.ReadAll(f)
-	if err != nil {
-		f.Seek(0, io.SeekStart)
-		return f
-	}
-
-	pos := bytes.Index(data, []byte("</body>"))
-	if pos < 0 {
+	pos := bytes.LastIndex(bytes.ToLower(data), []byte("</body>"))
+	if err != nil || pos < 0 {
 		f.Seek(0, io.SeekStart)
 		return f
 	}
@@ -55,14 +31,17 @@ func EmbedLiveReload(f http.File) http.File {
 	out := append([]byte(""), data[:pos]...)
 	out = append(out, javascriptSnippet...)
 	out = append(out, data[pos:]...)
-
-	return EmbeddedFile{bytes.NewReader(out), f}
+	return bytes.NewReader(out)
 }
 
+// Event stream that sends one event once one of the files in the "f" query
+// parameters (each a URL path, escaped) changes.
 func LiveReloadFeed(w http.ResponseWriter, r *http.Request) {
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		http.Error(w, "Not Allowed", 400)
+	select {
+	case liveReloadFeeds <- struct{}{}:
+		defer func() { <-liveReloadFeeds }()
+	default:
+		http.Error(w, "Too many live reload feeds", http.StatusServiceUnavailable)
 		return
 	}
 	watcher, err := fsnotify.NewWatcher()
@@ -72,17 +51,21 @@ func LiveReloadFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	defer watcher.Close()
 
-	for _, f := range q["f"] {
-		f, err = url.QueryUnescape(f)
+	a := accessOf(r)
+	for _, f := range r.URL.Query()["f"] {
+		f, err = url.PathUnescape(f)
 		if err != nil {
 			http.Error(w, "Not Allowed", 400)
 			return
 		}
-		f = strings.TrimPrefix(f, "/")
-		if f == "" {
-			f = "index.html"
+		rel, ok := cleanRel(f)
+		if !ok {
+			continue
 		}
-		watcher.Add(f)
+		if rel == "." {
+			rel = "index.html"
+		}
+		watcher.Add(filepath.Join(a.rootPath, rel))
 	}
 
 	w.Header().Add("Content-Type", "text/event-stream")

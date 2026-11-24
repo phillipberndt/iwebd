@@ -13,6 +13,11 @@ type statusCatcher struct {
 	Status int
 }
 
+// For http.ResponseController
+func (r *statusCatcher) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
 func (r *statusCatcher) WriteHeader(status int) {
 	r.Status = status
 	r.ResponseWriter.WriteHeader(status)
