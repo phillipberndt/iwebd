@@ -6,16 +6,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v2
-    - uses: actions/setup-go@v2
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
       with:
-        go-version: '1.21.4'
+        go-version-file: go.mod
     - name: Run vet
       run:  |
-             go vet .
+             go vet ./...
     - name: Build program
       run:  |
-             go build .
+             go build ./...
     - name: Run tests
       run:  |
              go test ./...
