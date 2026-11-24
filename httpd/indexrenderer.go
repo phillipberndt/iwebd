@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"path"
 	"strings"
 )
 
@@ -28,7 +29,7 @@ type fileContentsFragment struct {
 // Settings for the page's JavaScript, e.g.
 //
 //	{"root": "./..", "dir": "/photos/", "folderIcon": "/.well-known/icons/folder.png",
-//	 "write": true}
+//	 "write": true, "admin": false, "dropBox": false}
 type pageConfig struct {
 	// URL of "/", relative to the page
 	Root string `json:"root"`
@@ -36,10 +37,12 @@ type pageConfig struct {
 	Dir        string `json:"dir"`
 	FolderIcon string `json:"folderIcon"`
 	Write      bool   `json:"write"`
+	Admin      bool   `json:"admin"`
+	DropBox    bool   `json:"dropBox"`
 }
 
-// Used for displaying a directory index.
-func renderDirectoryIndexPage(a *access, dirName string, files []fileContentsFragment) string {
+// Used for displaying a directory index, or with dropBox the drop box page.
+func renderDirectoryIndexPage(a *access, dirName string, files []fileContentsFragment, dropBox bool) string {
 	type TemplateInputDirComponent struct {
 		Link string
 		Name string
@@ -48,10 +51,14 @@ func renderDirectoryIndexPage(a *access, dirName string, files []fileContentsFra
 		Heading         string
 		DirName         string
 		DirLink         string
+		FolderName      string
 		RelativeRootDir string
 		DirComponents   []TemplateInputDirComponent
 		Files           []fileContentsFragment
+		Read            bool
 		Write           bool
+		Admin           bool
+		DropBox         bool
 		Big             bool
 		Config          pageConfig
 	}
@@ -65,27 +72,43 @@ func renderDirectoryIndexPage(a *access, dirName string, files []fileContentsFra
 		link += url.PathEscape(part) + "/"
 		name := part
 		if i == 0 {
-			name = "root"
+			name = a.title
 		}
 		components = append(components, TemplateInputDirComponent{Link: link, Name: name})
 	}
 
 	heading := "Directory Index for " + dirName
+	if a.session != nil || dropBox {
+		heading = a.title
+		if dirName != "/" {
+			heading += ": " + strings.Trim(dirName, "/")
+		}
+	}
+	folderName := path.Base(dirName)
+	if dirName == "/" {
+		folderName = a.title
+	}
 
 	input := TemplateInput{
 		Heading:         heading,
 		DirName:         dirName,
 		DirLink:         link,
+		FolderName:      folderName,
 		RelativeRootDir: relativeRootDir,
 		DirComponents:   components,
 		Files:           files,
+		Read:            a.read,
 		Write:           a.write,
-		Big:             a.write && len(files) == 0,
+		Admin:           a.admin,
+		DropBox:         dropBox,
+		Big:             dropBox || (a.write && len(files) == 0),
 		Config: pageConfig{
 			Root:       relativeRootDir,
 			Dir:        dirName,
 			FolderIcon: FolderIcon,
 			Write:      a.write,
+			Admin:      a.admin,
+			DropBox:    dropBox,
 		},
 	}
 

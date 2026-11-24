@@ -25,7 +25,7 @@ import (
 )
 
 // Hidden partial uploads untouched for this long are removed when their
-// directory is listed.
+// directory is listed (http mode), or at startup (share mode).
 const partialMaxAge = 7 * 24 * time.Hour
 
 // Partial uploads currently being written to, so that a client retrying a
@@ -55,7 +55,7 @@ func (r idleTimeoutReader) Read(p []byte) (int, error) {
 
 // Handler for file access, with what a request may do taken from its access.
 //
-// Endpoints:
+// Endpoints, relative to access.prefix:
 //
 //	GET  /<path>                          file, or directory listing
 //	GET  /.well-known/archive/<dir>       tar of dir
@@ -104,6 +104,14 @@ func forbidden(w http.ResponseWriter) {
 // Serve a file or directory listing
 func serve(w http.ResponseWriter, r *http.Request) {
 	a := accessOf(r)
+	if !a.read {
+		if a.session != nil && strings.Trim(r.URL.Path, "/") == "" {
+			renderDropBox(w, a)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
 	rel, ok := cleanRel(r.URL.Path)
 	if !ok {
 		http.Error(w, "Request for invalid path", http.StatusBadRequest)
@@ -123,13 +131,14 @@ func serve(w http.ResponseWriter, r *http.Request) {
 
 	if info.IsDir() {
 		if !strings.HasSuffix(r.URL.Path, "/") {
-			// With "./" so that a colon in the name isn't read as URL scheme
+			// Relative, so that this works below a share's prefix, and with
+			// "./" so that a colon in the name isn't read as URL scheme
 			w.Header().Set("Location", "./"+url.PathEscape(path.Base(r.URL.Path))+"/")
 			w.WriteHeader(http.StatusMovedPermanently)
 			return
 		}
 		index, err := a.root.Open(path.Join(rel, "index.html"))
-		if err != nil {
+		if !a.indexHTML || err != nil {
 			listDirectory(w, a, rel, f)
 			return
 		}
@@ -145,6 +154,9 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	if a.liveReload && strings.HasSuffix(info.Name(), ".html") {
 		content = EmbedLiveReload(f)
 		w.Header().Set("Cache-Control", "no-cache")
+	}
+	if a.sandbox {
+		w.Header().Set("Content-Security-Policy", "sandbox")
 	}
 	http.ServeContent(w, r, info.Name(), info.ModTime(), content)
 }
@@ -164,7 +176,7 @@ func listDirectory(w http.ResponseWriter, a *access, rel string, dir *os.File) {
 			util.Log.Info("Can not read %s: %v", e.Name(), err)
 			continue
 		}
-		if e.Name()[0] == '.' {
+		if !a.showHidden && e.Name()[0] == '.' {
 			if strings.HasSuffix(e.Name(), partialSuffix) && time.Since(info.ModTime()) > partialMaxAge {
 				a.root.Remove(path.Join(rel, e.Name()))
 			}
@@ -188,13 +200,35 @@ func listDirectory(w http.ResponseWriter, a *access, rel string, dir *os.File) {
 		dirName = "/" + rel + "/"
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write([]byte(renderDirectoryIndexPage(a, dirName, files)))
+	w.Write([]byte(renderDirectoryIndexPage(a, dirName, files, false)))
+}
+
+// The drop box page: upload, plus the files this guest uploaded
+func renderDropBox(w http.ResponseWriter, a *access) {
+	var files []fileContentsFragment
+	if a.root != nil {
+		for _, rel := range a.session.ownedPaths() {
+			info, err := a.root.Stat(rel)
+			if err != nil || info.IsDir() || !a.session.ownsTree(a.root, rel) {
+				continue
+			}
+			f := a.fragment(rel, info)
+			f.Name = rel
+			files = append(files, f)
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write([]byte(renderDirectoryIndexPage(a, "/", files, true)))
 }
 
 // Generate a TAR archive for a directory, or for the entries named in a POST
 // form's "name" fields
 func archive(w http.ResponseWriter, r *http.Request) {
 	a := accessOf(r)
+	if !a.read {
+		http.NotFound(w, r)
+		return
+	}
 	dir, ok := cleanRel(strings.TrimPrefix(r.URL.Path, "/.well-known/archive"))
 	if !ok {
 		http.Error(w, "Request for invalid path", http.StatusBadRequest)
@@ -258,7 +292,7 @@ func archive(w http.ResponseWriter, r *http.Request) {
 // Reply of uploadChunk, e.g.
 //
 //	{"offset": 8388608}
-//	{"offset": 12345678, "path": "photos/a.jpg", "file": {...}, "top": {...}}
+//	{"offset": 12345678, "path": "photos/a (1).jpg", "file": {...}, "top": {...}}
 type uploadStatus struct {
 	// Bytes the server has
 	Offset int64 `json:"offset"`
@@ -363,8 +397,8 @@ func uploadChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	final := rel
-	if err := a.place(partial, rel); err != nil {
+	final, err := a.place(partial, rel)
+	if err != nil {
 		util.Log.Error("Failed to store upload to %s: %v", rel, err)
 		http.Error(w, "Failed to store file", http.StatusInternalServerError)
 		return
@@ -448,9 +482,9 @@ func uploadForm(w http.ResponseWriter, r *http.Request) {
 		if cerr := handle.Close(); err == nil {
 			err = cerr
 		}
-		final := rel
+		var final string
 		if err == nil {
-			err = a.place(partial, rel)
+			final, err = a.place(partial, rel)
 		}
 		if err != nil {
 			os.Remove(partial)
@@ -467,7 +501,7 @@ func uploadForm(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, fileList)
 		return
 	}
-	target := "/"
+	target := a.prefix + "/"
 	if dir != "." {
 		target += dir + "/"
 	}
@@ -493,6 +527,9 @@ func mkdir(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Failed to create folder", http.StatusInternalServerError)
 		}
 		return
+	}
+	if a.session != nil {
+		a.session.add(a.root, rel)
 	}
 	util.Log.Info("Created folder %s", rel)
 	info, err := a.root.Stat(rel)
@@ -525,6 +562,9 @@ func rename(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to rename", http.StatusInternalServerError)
 		return
 	}
+	if a.session != nil {
+		a.session.rename(rel, target)
+	}
 	util.Log.Info("Renamed %s to %s", rel, target)
 	info, err := a.root.Stat(target)
 	if err != nil {
@@ -549,6 +589,9 @@ func remove(w http.ResponseWriter, r *http.Request) {
 	if err := a.root.RemoveAll(rel); err != nil {
 		http.Error(w, "Failed to delete", http.StatusInternalServerError)
 		return
+	}
+	if a.session != nil {
+		a.session.remove(rel)
 	}
 	util.Log.Info("Deleted %s", rel)
 	w.WriteHeader(http.StatusNoContent)

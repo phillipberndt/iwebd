@@ -2,6 +2,7 @@ package httpd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -15,17 +16,45 @@ import (
 )
 
 // What the client of one request may do, and where.
+//
+// http mode uses one fixed access for all requests. share mode derives it per
+// request, from the admin cookie or from the share token in the URL.
 type access struct {
 	// Directory the client sees as "/". All paths below are relative to it,
-	// slash-separated, "." for the root itself.
+	// slash-separated, "." for the root itself. nil for a drop box guest
+	// that has not uploaded anything yet.
 	root *os.Root
 	// Absolute path of root, to move finished uploads into it.
 	rootPath string
+	// URL path that root is served at: "" in http mode and for the share
+	// admin, "/s/<token>" for share guests.
+	prefix string
 
+	// Download and list files.
+	read bool
 	// Upload, create folders, rename and delete.
 	write bool
+	// Create and revoke share links.
+	admin bool
+
+	// Directory for unfinished uploads. "" keeps them as hidden files next
+	// to their target, ".<hash>.iwebd-partial".
+	partialDir string
+	// List dotfiles.
+	showHidden bool
+	// Serve index.html instead of the directory listing, where present.
+	indexHTML bool
 	// Inject the live reload script into HTML files.
 	liveReload bool
+	// Serve files with "Content-Security-Policy: sandbox", so that uploaded
+	// HTML can't act with the admin's cookie.
+	sandbox bool
+
+	// Name of "/" in the breadcrumbs, e.g. "root" or the share's name.
+	title string
+	// Non-nil for share guests with write access. Guests never overwrite
+	// existing files, and can only rename and delete what they created.
+	session *guestSession
 }
 
 const partialSuffix = ".iwebd-partial"
@@ -64,12 +93,33 @@ func (a *access) mayModify(rel string) bool {
 	if !a.write || rel == "." {
 		return false
 	}
-	return true
+	return a.session == nil || a.session.ownsTree(a.root, rel)
+}
+
+// Create directory rel and its parents. Guests own the directories this creates.
+func (a *access) mkdirAll(rel string) error {
+	if a.session == nil {
+		return a.root.MkdirAll(rel, 0755)
+	}
+	p := "."
+	for _, c := range strings.Split(rel, "/") {
+		p = path.Join(p, c)
+		if p == "." {
+			continue
+		}
+		err := a.root.Mkdir(p, 0755)
+		if err == nil {
+			a.session.add(a.root, p)
+		} else if !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Absolute path of directory rel, for the one operation os.Root can't do:
-// moving a finished upload into place. Fails if a symlink leads out of the
-// root.
+// moving a finished upload in from the partial directory. Fails if a symlink
+// leads out of the root.
 func (a *access) absDir(rel string) (string, error) {
 	rootAbs, err := filepath.EvalSymlinks(a.rootPath)
 	if err != nil {
@@ -85,14 +135,20 @@ func (a *access) absDir(rel string) (string, error) {
 	return dirAbs, nil
 }
 
-// Where to keep the unfinished upload for rel: a hidden file next to it,
-// ".<hash>.iwebd-partial". key distinguishes different files uploaded to the
-// same name. create makes the directory it goes in.
+// Where to keep the unfinished upload for rel. key distinguishes different
+// files uploaded to the same name. create makes the directory it goes in.
 func (a *access) partialPath(rel, key string, create bool) (string, error) {
-	name := shortHash(a.rootPath, rel, key)
+	session := ""
+	if a.session != nil {
+		session = a.session.id
+	}
+	name := shortHash(a.rootPath, session, rel, key)
+	if a.partialDir != "" {
+		return filepath.Join(a.partialDir, name), nil
+	}
 	dir := path.Dir(rel)
 	if create {
-		if err := a.root.MkdirAll(dir, 0755); err != nil {
+		if err := a.mkdirAll(dir); err != nil {
 			return "", err
 		}
 	}
@@ -103,17 +159,46 @@ func (a *access) partialPath(rel, key string, create bool) (string, error) {
 	return filepath.Join(dirAbs, "."+name+partialSuffix), nil
 }
 
-// Move a finished upload from partial to rel.
-func (a *access) place(partial, rel string) error {
-	dir := path.Dir(rel)
-	if err := a.root.MkdirAll(dir, 0755); err != nil {
-		return err
+// Move a finished upload from partial to rel. Returns where it ended up:
+// guests never overwrite, so for them an existing "a.jpg" makes this "a (1).jpg".
+func (a *access) place(partial, rel string) (string, error) {
+	dir, name := path.Dir(rel), path.Base(rel)
+	if err := a.mkdirAll(dir); err != nil {
+		return "", err
 	}
 	dirAbs, err := a.absDir(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return os.Rename(partial, filepath.Join(dirAbs, path.Base(rel)))
+	if a.session == nil {
+		return rel, os.Rename(partial, filepath.Join(dirAbs, name))
+	}
+	for i := 0; ; i++ {
+		candidate := numberedName(name, i)
+		err := os.Link(partial, filepath.Join(dirAbs, candidate))
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		os.Remove(partial)
+		final := path.Join(dir, candidate)
+		a.session.add(a.root, final)
+		return final, nil
+	}
+}
+
+// numberedName("a.jpg", 2) is "a (2).jpg"; i == 0 returns the name unchanged.
+func numberedName(name string, i int) string {
+	if i == 0 {
+		return name
+	}
+	ext := path.Ext(name)
+	if ext == name {
+		ext = ""
+	}
+	return fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, ext), i, ext)
 }
 
 // Listing entry for rel, e.g.

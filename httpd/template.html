@@ -79,7 +79,7 @@ ul li > * {
     -webkit-touch-callout: none;
 }
 
-#files a {
+#files a, #files .name {
     overflow-wrap: anywhere;
 }
 
@@ -195,10 +195,67 @@ form h2 {
     overflow-wrap: anywhere;
 }
 
+.dropbox #files {
+    margin-top: 0;
+}
+
+.dropbox h2 {
+    margin: 1em 1em 0;
+    font-size: 1.2em;
+}
+
+.row-actions button {
+    border: none;
+    background: none;
+    font-size: 1.1em;
+    cursor: pointer;
+}
+
+/* Share dialog */
+dialog {
+    width: calc(100% - 3em);
+    max-width: 40em;
+}
+
+dialog label {
+    display: block;
+    margin: .5em 0;
+}
+
+#share-list {
+    display: block;
+    padding: 0;
+}
+
+#share-list li {
+    display: block;
+    margin: .75em 0;
+}
+
+#share-list li > * {
+    display: inline;
+    padding: 0;
+}
+
+#share-list li.here .name {
+    text-decoration: underline;
+}
+
+#share-list .url {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin: .25em 0;
+}
+
+#share-list .info {
+    color: #555;
+}
 </style>
 </head>
-<body class="{{if .Big}}big{{end}}">
+<body class="{{if .Big}}big{{end}} {{if .DropBox}}dropbox{{end}}">
 <h1>{{.Heading}}</h1>
+{{if not .DropBox}}
 <div id="bar">
 <div id="nav">
 {{range $component := .DirComponents}}
@@ -208,6 +265,7 @@ form h2 {
 <div id="toolbar">
     <form action="{{$root}}/.well-known/archive{{.DirLink}}" id="download-form"><button>Download directory as archive</button></form>
     {{if .Write}}<button id="mkdir-button" hidden>New folder</button>{{end}}
+    {{if .Admin}}<button id="share-button" hidden>Share…</button>{{end}}
     <button id="select-button" hidden>Select</button>
 </div>
 </div>
@@ -229,6 +287,7 @@ form h2 {
         <span class="annotation"></span>
     </li>
 </template>
+{{end}}
 
 {{if .Write}}
 <form method="post" enctype="multipart/form-data" action="{{$root}}/.well-known/upload" id="upload-form">
@@ -255,6 +314,29 @@ form h2 {
 </div>
 {{end}}
 
+{{if .DropBox}}
+<h2 id="yours"{{if not .Files}} hidden{{end}}>Your uploads</h2>
+<ul id="files">
+{{range $file := .Files}}
+    <li data-name="{{$file.Name}}" data-modifiable>
+        <img src="{{$root}}{{$file.Icon}}" alt="">
+        <span class="name">{{$file.Name}}</span>
+        <span class="annotation">{{$file.Annotation}}</span>
+        <span class="row-actions" hidden><button class="rename" title="Rename">✏️</button><button class="delete" title="Delete">🗑️</button></span>
+    </li>
+{{end}}
+</ul>
+<template id="directory-item">
+    <li>
+        <img src="" alt="">
+        <span class="name"></span>
+        <span class="annotation"></span>
+        <span class="row-actions" hidden><button class="rename" title="Rename">✏️</button><button class="delete" title="Delete">🗑️</button></span>
+    </li>
+</template>
+{{end}}
+
+{{if not .DropBox}}
 <div id="actionbar" hidden>
     <label><input type="checkbox" id="select-all"> <span id="selection-count" aria-live="polite">0 selected</span></label>
     <button data-action="download">Download</button>
@@ -264,6 +346,41 @@ form h2 {
     {{end}}
     <button data-action="cancel">Cancel</button>
 </div>
+{{end}}
+
+{{if .Admin}}
+<dialog id="share-dialog">
+    <form id="share-form">
+        <h2>Share this folder</h2>
+        <label>Name<br><input name="name" value="{{.FolderName}}" required></label>
+        <label>Access<br>
+            <select name="mode">
+                <option value="dropbox">Upload only</option>
+                <option value="write">Upload and view</option>
+                <option value="read">View only</option>
+            </select>
+        </label>
+        <label>Valid for<br>
+            <select name="days">
+                <option value="1">1 day</option>
+                <option value="7" selected>1 week</option>
+                <option value="30">1 month</option>
+                <option value="365">1 year</option>
+            </select>
+        </label>
+        <p><button type="submit">Create link</button> <button type="button" class="close">Close</button></p>
+    </form>
+    <h3>Links</h3>
+    <ul id="share-list"></ul>
+    <template id="share-item">
+        <li>
+            <b class="name"></b> <span class="info"></span>
+            <input readonly class="url">
+            <button class="copy">Copy</button> <button class="revoke">Revoke</button>
+        </li>
+    </template>
+</dialog>
+{{end}}
 
 <script type="application/javascript">
 (() => {
@@ -295,21 +412,27 @@ form h2 {
     function updateRow(li, file) {
         li.dataset.name = file.name;
         li.toggleAttribute("data-dir", file.dir);
-        li.toggleAttribute("data-modifiable", file.modifiable);
+        li.toggleAttribute("data-modifiable", file.modifiable || cfg.dropBox);
         li.querySelector("img").src = cfg.root + file.icon;
-        const a = li.querySelector("a");
-        a.textContent = file.name;
-        a.href = "./" + file.link;
+        const name = li.querySelector("a, .name");
+        name.textContent = file.name;
+        if(name.tagName == "A") {
+            name.href = "./" + file.link;
+        }
         li.querySelector(".annotation").textContent = file.annotation;
     }
 
     function addRow(file) {
         const li = $("#directory-item").content.firstElementChild.cloneNode(true);
+        li.querySelector(".row-actions")?.removeAttribute("hidden");
         updateRow(li, file);
         const rows = [...files.children];
         const existing = rows.find(row => row.dataset.name == file.name);
         if(existing) {
             files.replaceChild(li, existing);
+        }
+        else if(cfg.dropBox) {
+            files.appendChild(li);
         }
         else {
             /* Folders first, then natural order. Go's natsort and this probably differ a bit. */
@@ -321,26 +444,40 @@ form h2 {
         li.classList.add("new");
         setTimeout(() => li.classList.add("noLongerNew"), 1000);
         setTimeout(() => li.classList.remove("new", "noLongerNew"), 1500);
-        document.body.classList.remove("big");
-        updateBar();
+        if(!cfg.dropBox) {
+            document.body.classList.remove("big");
+        }
+        listChanged();
     }
 
     function removeRow(li) {
         li.classList.add("hide");
         setTimeout(() => {
             li.remove();
-            updateBar();
+            listChanged();
         }, 500);
+    }
+
+    function listChanged() {
+        if(cfg.dropBox) {
+            $("#yours").hidden = files.children.length == 0;
+        }
+        else {
+            updateBar();
+        }
     }
 
     async function renameRow(li) {
         const old = li.dataset.name;
-        const name = prompt("New name", old);
-        if(!name || name == old) {
+        const base = old.replace(/^.*\//, "");
+        const name = prompt("New name", base);
+        if(!name || name == base) {
             return false;
         }
         try {
             const file = await post("rename", {path: pathOf(old), name: name});
+            /* Drop box rows show paths below the upload folder */
+            file.name = old.slice(0, old.length - base.length) + file.name;
             updateRow(li, file);
             return true;
         }
@@ -367,6 +504,19 @@ form h2 {
             alert("Some items could not be deleted:\n" + errors.join("\n"));
         }
         return true;
+    }
+
+    if(cfg.dropBox) {
+        document.querySelectorAll(".row-actions").forEach(el => el.hidden = false);
+        files.addEventListener("click", (e) => {
+            const li = e.target.closest("li");
+            if(e.target.closest(".rename")) {
+                renameRow(li);
+            }
+            else if(e.target.closest(".delete")) {
+                deleteRows([li]);
+            }
+        });
     }
 
     /* Selection mode */
@@ -570,6 +720,68 @@ form h2 {
         });
     }
 
+    /* Share links */
+    if(cfg.admin) {
+        const dialog = $("#share-dialog");
+        const list = $("#share-list");
+        const modes = {read: "view only", write: "upload and view", dropbox: "upload only"};
+
+        async function loadShares(highlight) {
+            const shares = await (await fetch(cfg.root + "/.well-known/shares")).json();
+            list.replaceChildren(...shares.map(share => {
+                const li = $("#share-item").content.firstElementChild.cloneNode(true);
+                const folder = share.path == "." ? "/" : "/" + share.path;
+                li.querySelector(".name").textContent = share.name;
+                li.querySelector(".info").textContent = ` · ${modes[share.mode]} · ${folder} · until ${new Date(share.expires).toLocaleString()}`;
+                li.classList.toggle("here", share.path == (here || "."));
+                const url = li.querySelector(".url");
+                url.value = new URL(cfg.root + "/s/" + share.token + "/", location.href).href;
+                li.querySelector(".copy").addEventListener("click", async (e) => {
+                    url.select();
+                    try {
+                        await navigator.clipboard.writeText(url.value);
+                    }
+                    catch(err) {
+                        document.execCommand("copy");
+                    }
+                    e.target.textContent = "Copied";
+                    setTimeout(() => e.target.textContent = "Copy", 1500);
+                });
+                li.querySelector(".revoke").addEventListener("click", async () => {
+                    if(confirm(`Revoke the link "${share.name}"? It stops working immediately.`)) {
+                        const res = await fetch(cfg.root + "/.well-known/shares/" + share.token, {method: "DELETE"});
+                        if(!res.ok) {
+                            alert("Could not revoke the link: " + (await res.text()));
+                        }
+                        loadShares();
+                    }
+                });
+                if(share.token == highlight) {
+                    setTimeout(() => url.select(), 0);
+                }
+                return li;
+            }));
+        }
+
+        $("#share-button").hidden = false;
+        $("#share-button").addEventListener("click", () => {
+            loadShares();
+            dialog.showModal();
+        });
+        dialog.querySelector(".close").addEventListener("click", () => dialog.close());
+        $("#share-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const fields = new URLSearchParams(new FormData(e.target));
+            fields.append("path", here || ".");
+            const res = await fetch(cfg.root + "/.well-known/shares", {method: "POST", body: fields});
+            if(!res.ok) {
+                alert("Could not create link: " + (await res.text()));
+                return;
+            }
+            loadShares((await res.json()).token);
+        });
+    }
+
     if(!cfg.write) {
         return;
     }
@@ -762,7 +974,10 @@ form h2 {
         uploadDone(res) {
             this.state = "done";
             this.progress(this.file.size);
-            if(res.top) {
+            if(cfg.dropBox) {
+                addRow({...res.file, name: res.path});
+            }
+            else if(res.top) {
                 addRow(res.top);
             }
             this.endWith("Upload complete");

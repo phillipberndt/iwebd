@@ -90,7 +90,7 @@ func httpServer(t *testing.T, dir string, write bool) *httptest.Server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { root.Close() })
-	a := &access{root: root, rootPath: dir, write: write}
+	a := &access{root: root, rootPath: dir, read: true, write: write, indexHTML: true, title: "root"}
 	server := httptest.NewServer(http.NewCrossOriginProtection().Handler(WithFixedAccess(NewFileHandler(), a)))
 	t.Cleanup(server.Close)
 	return server

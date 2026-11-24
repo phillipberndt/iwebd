@@ -1,0 +1,168 @@
+package httpd
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func shareServerFor(t *testing.T, dir string) (*shareServer, *httptest.Server) {
+	s, err := openShareServer(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.NewCrossOriginProtection().Handler(s.handler()))
+	t.Cleanup(server.Close)
+	return s, server
+}
+
+func createShare(c *client, path, mode string) string {
+	var share shareInfo
+	json.Unmarshal([]byte(c.expect(200, "POST", "/.well-known/shares", url.Values{
+		"path": {path}, "mode": {mode}, "days": {"7"}, "name": {"Test"},
+	})), &share)
+	return "/s/" + share.Token
+}
+
+func TestShareAdminIsHidden(t *testing.T) {
+	dir := t.TempDir()
+	s, server := shareServerFor(t, dir)
+	anon := newClient(t, server)
+	anon.expect(404, "GET", "/", nil)
+	anon.expect(404, "GET", "/.well-known/shares", nil)
+	anon.expect(404, "GET", "/.well-known/admin/wrong", nil)
+	anon.expect(404, "GET", "/"+shareStateFile, nil)
+
+	admin := newClient(t, server)
+	admin.expect(303, "GET", "/.well-known/admin/"+s.state.AdminToken, nil)
+	admin.expect(200, "GET", "/", nil)
+	// The state lives outside of what is served
+	admin.expect(404, "GET", "/"+shareStateFile, nil)
+	admin.expect(307, "GET", "/../"+shareStateFile, nil) // to /iwebd-share.json
+}
+
+func TestShareGuestWrite(t *testing.T) {
+	dir := t.TempDir()
+	s, server := shareServerFor(t, dir)
+	admin := newClient(t, server)
+	admin.expect(303, "GET", "/.well-known/admin/"+s.state.AdminToken, nil)
+	admin.expect(200, "POST", "/.well-known/mkdir", url.Values{"path": {"shared"}})
+	admin.upload("", "shared/a.jpg", "admin")
+	admin.upload("", "private.txt", "private")
+	prefix := createShare(admin, "shared", "write")
+
+	guest := newClient(t, server)
+	if page := guest.expect(200, "GET", prefix+"/", nil); !strings.Contains(page, "a.jpg") {
+		t.Fatal("guest listing lacks a.jpg")
+	}
+	guest.expect(307, "GET", prefix+"/../private.txt", nil) // to /s/private.txt/
+	guest.expect(404, "GET", "/s/private.txt/", nil)
+	if got := guest.upload(prefix, "a.jpg", "guest"); got != "a (1).jpg" {
+		t.Fatalf("guest upload ended up at %s", got)
+	}
+	if got := readFile(t, filepath.Join(dir, shareFilesDir, "shared/a.jpg")); got != "admin" {
+		t.Fatalf("guest overwrote a.jpg: %q", got)
+	}
+	guest.upload(prefix, "album/b.jpg", "b")
+	guest.expect(403, "POST", prefix+"/.well-known/delete", url.Values{"path": {"a.jpg"}})
+	guest.expect(403, "POST", prefix+"/.well-known/rename", url.Values{"path": {"a.jpg"}, "name": {"x.jpg"}})
+	guest.expect(200, "POST", prefix+"/.well-known/rename", url.Values{"path": {"album"}, "name": {"Album"}})
+	// The admin adding a file makes the guest's folder no longer entirely theirs
+	admin.upload("", "shared/Album/admin.jpg", "admin")
+	guest.expect(403, "POST", prefix+"/.well-known/delete", url.Values{"path": {"Album"}})
+	guest.expect(204, "POST", prefix+"/.well-known/delete", url.Values{"path": {"Album/b.jpg"}})
+	guest.expect(204, "POST", prefix+"/.well-known/delete", url.Values{"path": {"a (1).jpg"}})
+
+	// Another guest owns nothing
+	other := newClient(t, server)
+	other.upload(prefix, "c.jpg", "c")
+	guest.expect(403, "POST", prefix+"/.well-known/delete", url.Values{"path": {"c.jpg"}})
+
+	// Sessions survive restarts
+	_, server2 := shareServerFor(t, dir)
+	other.server = server2
+	other.expect(204, "POST", prefix+"/.well-known/delete", url.Values{"path": {"c.jpg"}})
+
+	// Ownership ends when someone else replaces the file
+	guest.upload(prefix, "e.jpg", "guest")
+	admin.expect(204, "POST", "/.well-known/delete", url.Values{"path": {"shared/e.jpg"}})
+	other.server = server
+	other.upload(prefix, "e.jpg", "other guest")
+	guest.expect(403, "POST", prefix+"/.well-known/delete", url.Values{"path": {"e.jpg"}})
+
+	// Read-only shares
+	ro := createShare(admin, "shared", "read")
+	guest.expect(403, "PUT", ro+"/.well-known/upload/d.jpg?size=0&mtime=1&offset=0", "")
+	guest.expect(200, "GET", ro+"/a.jpg", nil)
+}
+
+func TestShareDropBox(t *testing.T) {
+	dir := t.TempDir()
+	s, server := shareServerFor(t, dir)
+	admin := newClient(t, server)
+	admin.expect(303, "GET", "/.well-known/admin/"+s.state.AdminToken, nil)
+	admin.expect(200, "POST", "/.well-known/mkdir", url.Values{"path": {"inbox"}})
+	admin.upload("", "inbox/existing.jpg", "admin")
+	prefix := createShare(admin, "inbox", "dropbox")
+
+	a, b := newClient(t, server), newClient(t, server)
+	// Looking doesn't create sessions or folders
+	a.expect(200, "GET", prefix+"/", nil)
+	a.expect(200, "HEAD", prefix+"/", nil)
+	if entries, _ := os.ReadDir(filepath.Join(dir, shareFilesDir, "inbox")); len(entries) != 1 {
+		t.Fatalf("expected no batch folder yet, got %v", entries)
+	}
+	a.expect(404, "GET", prefix+"/existing.jpg", nil)
+	a.expect(404, "GET", prefix+"/.well-known/archive/", nil)
+	a.upload(prefix, "IMG_0001.jpg", "a")
+	b.upload(prefix, "IMG_0001.jpg", "b")
+	if page := a.expect(200, "GET", prefix+"/", nil); !strings.Contains(page, "IMG_0001.jpg") || strings.Contains(page, "existing.jpg") {
+		t.Fatal("drop box page should list only the guest's own files")
+	}
+
+	entries, _ := os.ReadDir(filepath.Join(dir, shareFilesDir, "inbox"))
+	var batches []string
+	for _, e := range entries {
+		if e.IsDir() {
+			batches = append(batches, e.Name())
+		}
+	}
+	if len(batches) != 2 {
+		t.Fatalf("expected one folder per guest, got %v", batches)
+	}
+	for i, content := range []string{"a", "b"} {
+		if got := readFile(t, filepath.Join(dir, shareFilesDir, "inbox", batches[i], "IMG_0001.jpg")); got != content {
+			t.Fatalf("batch %s: %q", batches[i], got)
+		}
+	}
+	if !strings.HasPrefix(batches[0], time.Now().Format("2006-01-02")) {
+		t.Fatalf("batch folder name %s", batches[0])
+	}
+	a.expect(204, "POST", prefix+"/.well-known/delete", url.Values{"path": {"IMG_0001.jpg"}})
+	b.expect(200, "GET", prefix+"/", nil)
+}
+
+func TestShareExpiry(t *testing.T) {
+	dir := t.TempDir()
+	s, server := shareServerFor(t, dir)
+	admin := newClient(t, server)
+	admin.expect(303, "GET", "/.well-known/admin/"+s.state.AdminToken, nil)
+	prefix := createShare(admin, ".", "read")
+	guest := newClient(t, server)
+	guest.expect(200, "GET", prefix+"/", nil)
+
+	s.mu.Lock()
+	s.state.Shares[strings.TrimPrefix(prefix, "/s/")].Expires = time.Now().Add(-time.Minute)
+	s.mu.Unlock()
+	guest.expect(404, "GET", prefix+"/", nil)
+
+	prefix = createShare(admin, ".", "read")
+	admin.expect(204, "DELETE", "/.well-known/shares/"+strings.TrimPrefix(prefix, "/s/"), nil)
+	guest.expect(404, "GET", prefix+"/", nil)
+}

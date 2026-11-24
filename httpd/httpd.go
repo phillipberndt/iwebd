@@ -4,6 +4,10 @@
 // "download as archive" functionality,
 // resumable multi-file upload (form/drag-n-drop) with progress display,
 // and creating, renaming, deleting and downloading selections of files.
+//
+// Share mode additionally hides everything behind a secret admin link, and
+// lets the admin hand out expiring links to folders for others to view or
+// upload to.
 package httpd
 
 import (
@@ -33,8 +37,11 @@ func Serve(cmd *cobra.Command, args []string) {
 	a := &access{
 		root:       root,
 		rootPath:   cwd,
+		read:       true,
 		write:      !readOnly,
+		indexHTML:  true,
 		liveReload: liveReload,
+		title:      "root",
 	}
 
 	util.Log.Info("%s server starting", "http")

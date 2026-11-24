@@ -38,6 +38,26 @@ func main() {
 	rootCmd.PersistentFlags().String("addr", "", "Local address:port to bind to")
 	rootCmd.PersistentFlags().Bool("bonjour", false, "Announce service via zeroconf")
 
+	// share -- http server with hidden admin and share links
+	share := &cobra.Command{
+		Use:   "share",
+		Short: "Spawn a http server for sharing folders through expiring links",
+		Long: `Spawn a http server for sharing folders through expiring links
+
+Serves the "files" folder in the current directory. Its state, including
+all share links, lives in "iwebd-share.json", next to it. Nothing is
+accessible without a link: on startup, the server prints the admin link.
+The admin has full access, and creates links that grant others access to a
+folder for a limited time, to view it, to upload to it, or both.
+
+Meant to run behind a TLS terminating reverse proxy.`,
+		Args: cobra.NoArgs,
+		Run:  httpd.ServeShare,
+	}
+	share.Flags().Bool("tls", false, "Serve https rather than http")
+	share.Flags().Bool("rotate-admin", false, "Replace the admin link, logging out the admin")
+	rootCmd.AddCommand(share)
+
 	// httpd -- http server
 	httpd := &cobra.Command{
 		Use:   "http",
