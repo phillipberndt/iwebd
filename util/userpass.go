@@ -19,9 +19,9 @@ func (v *ColonSeparated) String() string {
 }
 
 func (v *ColonSeparated) Set(arg string) error {
-	s := strings.Split(arg, ":")
+	s := strings.SplitN(arg, ":", 2)
 	if len(s) != 2 || len(s[0]) == 0 || len(s[1]) == 0 {
-		return errors.New("Syntax is " + v.Type())
+		return errors.New("expected value1:value2")
 	}
 	v.value1 = s[0]
 	v.value2 = s[1]

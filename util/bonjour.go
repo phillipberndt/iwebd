@@ -51,7 +51,7 @@ func RegisterBonjour(service string, txt []string, listenerAddr net.Addr) (svr *
 				continue
 			}
 			s = s[:strings.Index(s, "/")]
-			if filterAddr != "" && strings.Index(s, filterAddr) < 0 {
+			if filterAddr != "" && s != filterAddr {
 				continue
 			}
 

@@ -6,7 +6,7 @@ import (
 
 // Return a human-readable representation of a file size.
 func SizeToHumanReadableSize(size int64) string {
-	sizes := "KMGPTE"
+	sizes := "KMGTPE"
 	if size < 1024 {
 		return fmt.Sprintf("%d\u202fB", size)
 	}

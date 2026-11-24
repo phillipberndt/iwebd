@@ -97,9 +97,13 @@ func (l *Logger) Log(prefix string, f string, mid string, a ...interface{}) {
 	// Each argument
 	colCtr := 0
 	for i := strings.Index(f, "%"); i >= 0; i = strings.Index(f, "%") {
-		if i == len(f) - 1 || f[i+1] == '%' {
+		if i == len(f)-1 {
+			f = f[:i] + "%%"
+			break
+		}
+		if f[i+1] == '%' {
+			fstr.WriteString(f[:i+2])
 			f = f[i+2:]
-			fstr.WriteString("%%")
 			continue
 		}
 
@@ -143,6 +147,6 @@ func (l *Logger) Error(f string, a ...interface{}) {
 func (l *Logger) Write(p []byte) (n int, err error) {
 	ps := string(p)
 	ps = strings.TrimSpace(ps)
-	l.Log("", ps, "")
+	l.Log("", strings.ReplaceAll(ps, "%", "%%"), "")
 	return len(p), nil
 }

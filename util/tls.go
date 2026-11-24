@@ -26,8 +26,8 @@ func GenKeyPair() (tls.Certificate) {
 			Organization:       []string{"acme"},
 			OrganizationalUnit: []string{"acme"},
 		},
-		NotBefore:             now,
-		NotAfter:              now.AddDate(0, 0, 1),
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.AddDate(10, 0, 0),
 		BasicConstraintsValid: true,
 		IsCA:        false,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
@@ -38,14 +38,12 @@ func GenKeyPair() (tls.Certificate) {
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		panic(err)
-		return tls.Certificate{}
 	}
 
 	cert, err := x509.CreateCertificate(rand.Reader, template, template,
 		priv.Public(), priv)
 	if err != nil {
 		panic(err)
-		return tls.Certificate{}
 	}
 
 	var outCert tls.Certificate

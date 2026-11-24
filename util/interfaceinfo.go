@@ -18,7 +18,7 @@ func ShowInterfaces(listenerAddr net.Addr) {
 		filterAddr = shost
 	}
 
-	Log.Info("iwbed running on %s, serving on port %d for", name, port)
+	Log.Info("iwebd running on %s, serving on port %d for", name, port)
 
 	ifaces, _ := net.Interfaces()
 	for _, i := range ifaces {
@@ -30,7 +30,7 @@ func ShowInterfaces(listenerAddr net.Addr) {
 				continue
 			}
 			s = s[:strings.Index(s, "/")]
-			if filterAddr != "" && strings.Index(s, filterAddr) < 0 {
+			if filterAddr != "" && s != filterAddr {
 				continue
 			}
 			filteredAddrs = append(filteredAddrs, s);
