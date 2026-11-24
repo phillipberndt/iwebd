@@ -1,6 +1,7 @@
 package httpd
 
 import (
+	"crypto/subtle"
 	"net/http"
 
 	"go.pberndt.com/iwebd/util"
@@ -16,7 +17,9 @@ func WithAuth(h http.Handler, auth *util.UserPass) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, password, ok := r.BasicAuth()
-		if ok && user == auth.User() && password == auth.Password() {
+		userOk := subtle.ConstantTimeCompare([]byte(user), []byte(auth.User()))
+		passwordOk := subtle.ConstantTimeCompare([]byte(password), []byte(auth.Password()))
+		if ok && userOk&passwordOk == 1 {
 			h.ServeHTTP(w, r)
 			return
 		}

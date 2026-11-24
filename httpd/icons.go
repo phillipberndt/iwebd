@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 //go:embed icons.tar.bz2
 var iconsArchive []byte
 var icons map[string][]byte
+var iconsOnce sync.Once
 var initTime time.Time
 
 const FolderIcon = "/.well-known/icons/folder.png"
@@ -69,7 +71,7 @@ func getIconURI(file fs.FileInfo, headerGetter func() []byte) string {
 
 // Load a given icon from the embedded file icon archive.
 func getNamedIcon(icon string) io.ReadSeeker {
-	if icons == nil {
+	iconsOnce.Do(func() {
 		compressedArchiveReader := bytes.NewReader(iconsArchive)
 		archiveReader := bzip2.NewReader(compressedArchiveReader)
 		tarReader := tar.NewReader(archiveReader)
@@ -96,7 +98,7 @@ func getNamedIcon(icon string) io.ReadSeeker {
 		}
 
 		initTime = time.Now()
-	}
+	})
 
 	val, ok := icons[icon]
 	if ok {
@@ -111,8 +113,8 @@ func getNamedIcon(icon string) io.ReadSeeker {
 // This expects paths /.well-known/icons/foo.png, and will serve the specified file from
 // the icons archive.
 func ServeIcon(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "GET" {
-		http.Error(w, "Not Allowed", 400)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	reader := getNamedIcon(r.URL.Path[len("/.well-known/"):])

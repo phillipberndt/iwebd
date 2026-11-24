@@ -25,6 +25,7 @@ func WithHttpLogging(h http.Handler) http.Handler {
 		s := &statusCatcher{
 			ResponseWriter: w,
 			Flusher:        w.(http.Flusher),
+			Status:         http.StatusOK,
 		}
 		h.ServeHTTP(s, r)
 
