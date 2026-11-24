@@ -59,7 +59,7 @@ func main() {
 		Run:   ftpd.Serve,
 	}
 	ftpd.Flags().Var(&util.UserPass{}, "auth", "Credentials to use")
-	ftpd.Flags().Bool("tls", false, "Serve https rather than http")
+	ftpd.Flags().Bool("tls", false, "Use FTPS (explicit, AUTH TLS)")
 	ftpd.Flags().Bool("read-only", false, "Deny clients write-access")
 	rootCmd.AddCommand(ftpd)
 

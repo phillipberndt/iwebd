@@ -1,6 +1,7 @@
 package ftpd
 
 import (
+	"strings"
 	"sync"
 
 	"go.pberndt.com/iwebd/util"
@@ -37,6 +38,9 @@ func (l *logger) Printf(sessionID string, format string, v ...interface{}) {
 func (l *logger) PrintCommand(sessionID string, command string, params string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if strings.EqualFold(command, "PASS") {
+		params = "***"
+	}
 	l.last[sessionID] = cmdPair{command, params}
 }
 func (l *logger) PrintResponse(sessionID string, code int, message string) {

@@ -29,7 +29,7 @@ func (f *fsPerm) path(name string) string {
 	return filepath.Join(f.root, name)
 }
 func (f *fsPerm) GetOwner(name string) (string, error) {
-	finfo, err := os.Stat(f.path(name))
+	finfo, err := os.Lstat(f.path(name))
 	if err != nil {
 		return "", err
 	}
@@ -42,11 +42,11 @@ func (f *fsPerm) GetOwner(name string) (string, error) {
 	if err != nil {
 		return uid, nil
 	}
-	return user.Name, nil
+	return user.Username, nil
 
 }
 func (f *fsPerm) GetGroup(name string) (string, error) {
-	finfo, err := os.Stat(f.path(name))
+	finfo, err := os.Lstat(f.path(name))
 	if err != nil {
 		return "", err
 	}
@@ -62,7 +62,7 @@ func (f *fsPerm) GetGroup(name string) (string, error) {
 	return group.Name, nil
 }
 func (f *fsPerm) GetMode(name string) (os.FileMode, error) {
-	finfo, err := os.Stat(f.path(name))
+	finfo, err := os.Lstat(f.path(name))
 	if err != nil {
 		return 0, err
 	}
@@ -77,7 +77,7 @@ func (f *fsPerm) ChOwner(name string, owner string) error {
 	return os.Chown(f.path(name), uid, -1)
 }
 func (f *fsPerm) ChGroup(name string, groupName string) error {
-	group, err := user.Lookup(groupName)
+	group, err := user.LookupGroup(groupName)
 	if err != nil {
 		return err
 	}

@@ -5,12 +5,15 @@
 package ftpd
 
 import (
-	"fmt"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"net"
+	"os"
+	"path/filepath"
 	"strconv"
-	"strings"
 
 	"goftp.io/server/v2"
-	"goftp.io/server/v2/driver/file"
 	"github.com/spf13/cobra"
 
 	"go.pberndt.com/iwebd/util"
@@ -22,6 +25,29 @@ func (i *zeroAuth) CheckPasswd(ctx *server.Context, u string, p string) (bool, e
 	return true, nil
 }
 
+// Write cert as cert.pem and key.pem to a new temporary directory, and
+// return its name.
+func writeKeyPair(cert tls.Certificate) (string, error) {
+	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "iwebd-ftp")
+	if err != nil {
+		return "", err
+	}
+	certPem := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})
+	keyPem := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})
+	if err = os.WriteFile(filepath.Join(dir, "cert.pem"), certPem, 0600); err == nil {
+		err = os.WriteFile(filepath.Join(dir, "key.pem"), keyPem, 0600)
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	return dir, nil
+}
+
 // Launch a FTP server
 func Serve(cmd *cobra.Command, args []string) {
 	// Generate Listener
@@ -31,12 +57,8 @@ func Serve(cmd *cobra.Command, args []string) {
 		util.Log.Error("Failed to serve ftp: %v", err)
 		return
 	}
-	listenerAddr := listener.Addr().String()
-	listenerParts := strings.Split(listenerAddr, ":")
-	port, err := strconv.Atoi(listenerParts[len(listenerParts) - 1])
-	if err != nil {
-		panic("Unexpected problem parsing port")
-	}
+	host, portStr, _ := net.SplitHostPort(listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
 
 	util.Log.Info("%s server starting", "ftp")
 	util.ShowInterfaces(listener.Addr())
@@ -48,10 +70,10 @@ func Serve(cmd *cobra.Command, args []string) {
 	if readOnly {
 		driver, err = newReadOnlyDriver("./")
 	} else {
-		driver, err = file.NewDriver("./")
+		driver, err = newFileDriver("./")
 	}
 	if err != nil {
-		fmt.Println(err)
+		util.Log.Error("Failed to serve ftp: %v", err)
 		return
 	}
 
@@ -63,13 +85,29 @@ func Serve(cmd *cobra.Command, args []string) {
 	}
 
 	opt := &server.Options{
-		Name:   "iwebd",
-		Driver: driver,
-		Port:   port,
+		Name:     "iwebd",
+		Driver:   driver,
+		Hostname: host,
+		Port:     port,
 		Auth:   serverAuth,
 		Perm:   newFsPerm("./"),
 		Logger: newLogger(),
 		WelcomeMessage: "Welcome to iwebd powered by goftp.io",
+	}
+
+	// goftp only sets up TLS when it opens the listener itself, from files
+	useTls, _ := cmd.Flags().GetBool("tls")
+	if useTls {
+		dir, err := writeKeyPair(util.GenKeyPair())
+		if err != nil {
+			util.Log.Error("Failed to serve ftp: %v", err)
+			return
+		}
+		defer os.RemoveAll(dir)
+		opt.TLS = true
+		opt.ExplicitFTPS = true
+		opt.CertFile = filepath.Join(dir, "cert.pem")
+		opt.KeyFile = filepath.Join(dir, "key.pem")
 	}
 
 	s, err := server.NewServer(opt)
@@ -87,7 +125,12 @@ func Serve(cmd *cobra.Command, args []string) {
 	// Run server
 	quitNotifier := make(chan int)
 	go func() {
-		err = s.Serve(listener)
+		if useTls {
+			listener.Close()
+			err = s.ListenAndServe()
+		} else {
+			err = s.Serve(listener)
+		}
 		if err != nil && err != server.ErrServerClosed {
 			util.Log.Error("Failed to serve ftp: %v", err)
 		}
