@@ -67,8 +67,8 @@ Meant to run behind a TLS terminating reverse proxy.`,
 	}
 	httpd.Flags().Var(&util.UserPass{}, "auth", "Credentials to use")
 	httpd.Flags().Bool("tls", false, "Serve https rather than http")
-	httpd.Flags().Bool("read-only", false, "Deny clients write-access")
-	httpd.Flags().Bool("live-reload", false, "Enable/embed live-reload to HTML pages")
+	httpd.Flags().Bool("read-only", false, "Deny clients write-access, and allow scripts in served HTML")
+	httpd.Flags().Bool("live-reload", false, "Enable/embed live-reload to HTML pages, and allow scripts in them")
 	rootCmd.AddCommand(httpd)
 
 	// ftpd -- ftp server

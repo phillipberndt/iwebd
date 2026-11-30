@@ -47,8 +47,8 @@ type access struct {
 	indexHTML bool
 	// Inject the live reload script into HTML files.
 	liveReload bool
-	// Serve files with "Content-Security-Policy: sandbox", so that uploaded
-	// HTML can't act with the admin's cookie.
+	// Serve files with "Content-Security-Policy: sandbox", so that scripts
+	// in uploaded HTML can't act as this site, e.g. with the admin's cookie.
 	sandbox bool
 
 	// Name of "/" in the breadcrumbs, e.g. "root" or the share's name.

@@ -41,7 +41,11 @@ func Serve(cmd *cobra.Command, args []string) {
 		write:      !readOnly,
 		indexHTML:  true,
 		liveReload: liveReload,
-		title:      "root",
+		// Whoever can upload could otherwise plant pages whose scripts act
+		// as this site. --live-reload is for developing sites, which need
+		// their scripts.
+		sandbox: !readOnly && !liveReload,
+		title:   "root",
 	}
 
 	util.Log.Info("%s server starting", "http")
