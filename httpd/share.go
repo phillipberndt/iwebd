@@ -34,6 +34,10 @@ const (
 	sessionCookie = "iwebd_session"
 )
 
+// Most guest sessions one share keeps. Uploads from further guests are
+// refused in drop boxes, and can't be undone elsewhere.
+const maxSessionsPerShare = 1000
+
 // One share link, e.g.
 //
 //	{"name": "Photos from Anna", "path": "photos/anna", "mode": "dropbox",
@@ -81,10 +85,12 @@ type shareServer struct {
 }
 
 // A guest's view of its sessionRecord. id is "" for a guest that has not
-// uploaded anything yet, and so owns nothing.
+// started an upload yet. The record is only written once the guest created
+// something, so that requests that fail cost nothing.
 type guestSession struct {
-	srv *shareServer
-	id  string
+	srv   *shareServer
+	id    string
+	share string
 }
 
 // Open the share mode state in dir, creating it if needed.
@@ -362,16 +368,30 @@ func (s *shareServer) serveGuest(files http.Handler) http.HandlerFunc {
 			a.session = s.guestSession(w, r, token, share, create)
 		}
 		if share.Mode == "dropbox" {
-			// Drop box guests see only their batch folder
-			a.root = nil
-			if batch := s.batch(root, a.session); batch != "" {
-				if a.root, err = root.OpenRoot(batch); err != nil {
-					http.Error(w, "Failed to open upload folder", http.StatusInternalServerError)
-					return
+			// Drop box guests see only their batch folder, created on their
+			// first upload
+			shareRootPath := a.rootPath
+			openBatch := func(create bool) error {
+				batch := s.batch(root, a.session, create)
+				if batch == "" {
+					return errors.New("no upload folder")
 				}
-				defer a.root.Close()
-				a.rootPath = filepath.Join(a.rootPath, batch)
+				batchRoot, err := root.OpenRoot(batch)
+				if err != nil {
+					return err
+				}
+				a.root, a.rootPath = batchRoot, filepath.Join(shareRootPath, batch)
+				a.ensureRoot = nil
+				return nil
 			}
+			a.root = nil
+			a.ensureRoot = func() error { return openBatch(true) }
+			openBatch(false)
+			defer func() {
+				if a.root != nil {
+					a.root.Close()
+				}
+			}()
 		}
 		http.StripPrefix(prefix, files).ServeHTTP(w, withAccess(r, a))
 	}
@@ -384,20 +404,17 @@ func (s *shareServer) guestSession(w http.ResponseWriter, r *http.Request, token
 		s.mu.Lock()
 		rec := s.state.Sessions[c.Value]
 		s.mu.Unlock()
-		if rec != nil && rec.Share == token {
-			return &guestSession{s, c.Value}
+		// The cookie's path limits it to this share, but it may be left from
+		// an earlier, revoked share of the same token. No record yet means
+		// the guest started uploading without finishing anything.
+		if rec == nil || rec.Share == token {
+			return &guestSession{s, c.Value, token}
 		}
 	}
 	if !create {
 		return &guestSession{srv: s}
 	}
 	id := randomToken()
-	s.mu.Lock()
-	s.state.Sessions[id] = &sessionRecord{Share: token, Owned: map[string]string{}}
-	if err := s.save(); err != nil {
-		util.Log.Error("Failed to save state: %v", err)
-	}
-	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    id,
@@ -407,16 +424,40 @@ func (s *shareServer) guestSession(w http.ResponseWriter, r *http.Request, token
 		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	})
-	return &guestSession{s, id}
+	return &guestSession{s, id, token}
 }
 
-// The drop box batch folder of a session, below the share's root. Creates it
-// on first use, named after the time, e.g. "2026-11-24 11-42-07". Returns ""
-// for a session that does not exist yet.
-func (s *shareServer) batch(root *os.Root, g *guestSession) string {
+// The session's record, created if needed. nil if the share has too many
+// sessions already. Requires s.mu.
+func (g *guestSession) record() *sessionRecord {
+	if rec := g.srv.state.Sessions[g.id]; rec != nil || g.id == "" {
+		return rec
+	}
+	n := 0
+	for _, rec := range g.srv.state.Sessions {
+		if rec.Share == g.share {
+			n++
+		}
+	}
+	if n >= maxSessionsPerShare {
+		util.Log.Error("Share %s has too many guest sessions", g.share)
+		return nil
+	}
+	rec := &sessionRecord{Share: g.share, Owned: map[string]string{}}
+	g.srv.state.Sessions[g.id] = rec
+	return rec
+}
+
+// The drop box batch folder of a session, below the share's root. With
+// create, creates it if needed, named after the time, e.g.
+// "2026-11-24 11-42-07". Returns "" if there is none.
+func (s *shareServer) batch(root *os.Root, g *guestSession, create bool) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec := s.state.Sessions[g.id]
+	if create {
+		rec = g.record()
+	}
 	if rec == nil {
 		return ""
 	}
@@ -426,6 +467,9 @@ func (s *shareServer) batch(root *os.Root, g *guestSession) string {
 		}
 		// The admin moved it away. Start over.
 		rec.Owned = map[string]string{}
+	}
+	if !create {
+		return ""
 	}
 	name := time.Now().Format("2006-01-02 15-04-05")
 	for i := 0; ; i++ {
@@ -456,6 +500,9 @@ func fingerprint(info fs.FileInfo) string {
 
 // Whether the session created rel and everything below it
 func (g *guestSession) ownsTree(root *os.Root, rel string) bool {
+	if root == nil {
+		return false
+	}
 	g.srv.mu.Lock()
 	owned := map[string]string{}
 	if rec := g.srv.state.Sessions[g.id]; rec != nil {
@@ -513,7 +560,7 @@ func (g *guestSession) remove(rel string) {
 func (g *guestSession) update(change func(owned map[string]string)) {
 	g.srv.mu.Lock()
 	defer g.srv.mu.Unlock()
-	if rec := g.srv.state.Sessions[g.id]; rec != nil {
+	if rec := g.record(); rec != nil {
 		change(rec.Owned)
 		if err := g.srv.save(); err != nil {
 			util.Log.Error("Failed to save state: %v", err)

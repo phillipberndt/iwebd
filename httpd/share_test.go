@@ -115,8 +115,19 @@ func TestShareDropBox(t *testing.T) {
 	// Looking doesn't create sessions or folders
 	a.expect(200, "GET", prefix+"/", nil)
 	a.expect(200, "HEAD", prefix+"/", nil)
+	// Nor do failing writes
+	for i := 0; i < 5; i++ {
+		newClient(t, server).expect(400, "PUT", prefix+"/.well-known/upload/x?size=bogus", "")
+		newClient(t, server).expect(400, "POST", prefix+"/.well-known/mkdir", url.Values{})
+	}
 	if entries, _ := os.ReadDir(filepath.Join(dir, shareFilesDir, "inbox")); len(entries) != 1 {
 		t.Fatalf("expected no batch folder yet, got %v", entries)
+	}
+	s.mu.Lock()
+	sessions := len(s.state.Sessions)
+	s.mu.Unlock()
+	if sessions != 0 {
+		t.Fatalf("expected no sessions yet, got %d", sessions)
 	}
 	a.expect(404, "GET", prefix+"/existing.jpg", nil)
 	a.expect(404, "GET", prefix+"/.well-known/archive/", nil)

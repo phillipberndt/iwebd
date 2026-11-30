@@ -55,6 +55,9 @@ type access struct {
 	// Non-nil for share guests with write access. Guests never overwrite
 	// existing files, and can only rename and delete what they created.
 	session *guestSession
+	// For drop box guests without upload folder (and so root nil): creates
+	// it and sets root. Called by writes.
+	ensureRoot func() error
 }
 
 const partialSuffix = ".iwebd-partial"
@@ -107,6 +110,14 @@ func (a *access) mayModify(rel string) bool {
 		return false
 	}
 	return a.session == nil || a.session.ownsTree(a.root, rel)
+}
+
+// Make sure root is set, for writes.
+func (a *access) writableRoot() error {
+	if a.root == nil && a.ensureRoot != nil {
+		return a.ensureRoot()
+	}
+	return nil
 }
 
 // Create directory rel and its parents. Guests own the directories this creates.
@@ -175,6 +186,9 @@ func (a *access) partialPath(rel, key string, create bool) (string, error) {
 // Move a finished upload from partial to rel. Returns where it ended up:
 // guests never overwrite, so for them an existing "a.jpg" makes this "a (1).jpg".
 func (a *access) place(partial, rel string) (string, error) {
+	if err := a.writableRoot(); err != nil {
+		return "", err
+	}
 	dir, name := path.Dir(rel), path.Base(rel)
 	if err := a.mkdirAll(dir); err != nil {
 		return "", err

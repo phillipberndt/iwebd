@@ -532,6 +532,10 @@ func mkdir(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid path", http.StatusBadRequest)
 		return
 	}
+	if err := a.writableRoot(); err != nil {
+		http.Error(w, "Failed to create folder", http.StatusServiceUnavailable)
+		return
+	}
 	if err := a.root.Mkdir(rel, 0755); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			http.Error(w, "Already exists", http.StatusConflict)
