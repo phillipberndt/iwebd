@@ -265,9 +265,9 @@ func (s *shareServer) listShares(w http.ResponseWriter, r *http.Request) {
 
 // POST /.well-known/shares: name=&path=&mode=&days=, returns the new shareInfo
 func (s *shareServer) createShare(w http.ResponseWriter, r *http.Request) {
-	rel, ok := cleanRel(r.PostFormValue("path"))
-	mode := r.PostFormValue("mode")
-	days, err := strconv.Atoi(r.PostFormValue("days"))
+	rel, ok := cleanRel(formValue(r, "path"))
+	mode := formValue(r, "mode")
+	days, err := strconv.Atoi(formValue(r, "days"))
 	if !ok || (mode != "read" && mode != "write" && mode != "dropbox") || err != nil || days < 1 || days > 3650 {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
 		return
@@ -276,7 +276,7 @@ func (s *shareServer) createShare(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Not a folder", http.StatusBadRequest)
 		return
 	}
-	name := strings.TrimSpace(r.PostFormValue("name"))
+	name := strings.TrimSpace(formValue(r, "name"))
 	if name == "" {
 		name = path.Base(rel)
 	}

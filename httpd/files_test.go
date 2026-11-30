@@ -192,3 +192,26 @@ func TestSymlinksStayInRoot(t *testing.T) {
 		t.Fatal("upload escaped through symlink")
 	}
 }
+
+// Multipart bodies are not parsed into temporary files, which Go would leak
+func TestNoMultipartSpooling(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", t.TempDir())
+	c := newClient(t, httpServer(t, dir, false))
+	body := "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f\"\r\n\r\n" + strings.Repeat("x", 11<<20) + "\r\n--x--\r\n"
+	for _, endpoint := range []string{"rename", "delete", "mkdir"} {
+		req, _ := http.NewRequest("POST", c.server.URL+"/.well-known/"+endpoint, strings.NewReader(body))
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		res, err := c.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 403 {
+			t.Fatalf("%s: %d", endpoint, res.StatusCode)
+		}
+	}
+	if entries, _ := os.ReadDir(os.Getenv("TMPDIR")); len(entries) != 0 {
+		t.Fatalf("left temporary files: %v", entries)
+	}
+}

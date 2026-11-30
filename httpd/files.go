@@ -97,6 +97,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Write(out)
 }
 
+// A field of a URL-encoded POST body. Unlike r.PostFormValue, never parses
+// multipart bodies, whose files Go would spool to temporary files that it
+// fails to remove for requests replaced by withAccess.
+func formValue(r *http.Request, key string) string {
+	r.ParseForm()
+	return r.PostForm.Get(key)
+}
+
 func forbidden(w http.ResponseWriter) {
 	http.Error(w, "Forbidden", http.StatusForbidden)
 }
@@ -515,7 +523,7 @@ func mkdir(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
-	rel, ok := cleanRel(r.PostFormValue("path"))
+	rel, ok := cleanRel(formValue(r, "path"))
 	if !ok || rel == "." {
 		http.Error(w, "Invalid path", http.StatusBadRequest)
 		return
@@ -543,8 +551,12 @@ func mkdir(w http.ResponseWriter, r *http.Request) {
 // Rename within the same directory. Never replaces an existing file.
 func rename(w http.ResponseWriter, r *http.Request) {
 	a := accessOf(r)
-	rel, ok := cleanRel(r.PostFormValue("path"))
-	name := r.PostFormValue("name")
+	if !a.write {
+		forbidden(w)
+		return
+	}
+	rel, ok := cleanRel(formValue(r, "path"))
+	name := formValue(r, "name")
 	if !ok || name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
 		http.Error(w, "Invalid name", http.StatusBadRequest)
 		return
@@ -577,7 +589,11 @@ func rename(w http.ResponseWriter, r *http.Request) {
 // Delete a file, or a directory with everything in it
 func remove(w http.ResponseWriter, r *http.Request) {
 	a := accessOf(r)
-	rel, ok := cleanRel(r.PostFormValue("path"))
+	if !a.write {
+		forbidden(w)
+		return
+	}
+	rel, ok := cleanRel(formValue(r, "path"))
 	if !ok {
 		http.Error(w, "Invalid path", http.StatusBadRequest)
 		return
