@@ -208,6 +208,8 @@ func listDirectory(w http.ResponseWriter, a *access, rel string, dir *os.File) {
 		dirName = "/" + rel + "/"
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Other sites must not frame it, to trick clicks on delete
+	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Write([]byte(renderDirectoryIndexPage(a, dirName, files, false)))
 }
 
@@ -226,6 +228,8 @@ func renderDropBox(w http.ResponseWriter, a *access) {
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Other sites must not frame it, to trick clicks on delete
+	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Write([]byte(renderDirectoryIndexPage(a, "/", files, true)))
 }
 

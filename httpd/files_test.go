@@ -177,6 +177,9 @@ func TestFileOperations(t *testing.T) {
 	ro := newClient(t, httpServer(t, dir, false))
 	ro.expect(403, "POST", "/.well-known/delete", url.Values{"path": {"c.txt"}})
 	ro.expect(403, "PUT", "/.well-known/upload/x?size=0&mtime=5&offset=0", "")
+	if res, _ := http.Get(ro.server.URL + "/"); res.Header.Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Fatal("listing can be framed")
+	}
 	if page := ro.expect(200, "GET", "/", nil); strings.Contains(page, `id="upload-form"`) {
 		t.Fatal("read-only listing offers upload")
 	}
