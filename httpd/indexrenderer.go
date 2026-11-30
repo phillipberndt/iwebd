@@ -52,6 +52,7 @@ func renderDirectoryIndexPage(a *access, dirName string, files []fileContentsFra
 		DirName         string
 		DirLink         string
 		FolderName      string
+		ParentLink      string // Relative to "/", "" for "/" itself
 		RelativeRootDir string
 		DirComponents   []TemplateInputDirComponent
 		Files           []fileContentsFragment
@@ -77,6 +78,11 @@ func renderDirectoryIndexPage(a *access, dirName string, files []fileContentsFra
 		components = append(components, TemplateInputDirComponent{Link: link, Name: name})
 	}
 
+	parentLink := ""
+	if len(components) > 1 {
+		parentLink = components[len(components)-2].Link
+	}
+
 	heading := "Directory Index for " + dirName
 	if a.session != nil || dropBox {
 		heading = a.title
@@ -94,6 +100,7 @@ func renderDirectoryIndexPage(a *access, dirName string, files []fileContentsFra
 		DirName:         dirName,
 		DirLink:         link,
 		FolderName:      folderName,
+		ParentLink:      parentLink,
 		RelativeRootDir: relativeRootDir,
 		DirComponents:   components,
 		Files:           files,

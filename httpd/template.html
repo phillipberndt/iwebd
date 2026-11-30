@@ -3,84 +3,303 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f9f9ff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>{{.Heading}}</title>
+<script>document.documentElement.classList.add("js")</script>
 <style>
-/* VFX */
-.hide {
-    background: #faca52;
-    opacity: 0;
-    transition: opacity .5s linear;
+/* Material Design 3 color roles, from a blue seed */
+:root {
+    color-scheme: light dark;
+    --primary: #415f91;
+    --on-primary: #fff;
+    --primary-container: #d6e3ff;
+    --on-primary-container: #001b3e;
+    --secondary-container: #dae2f9;
+    --on-secondary-container: #3e4759;
+    --surface: #f9f9ff;
+    --surface-container-low: #f3f3fa;
+    --surface-container: #ededf4;
+    --surface-container-high: #e7e8ee;
+    --surface-container-highest: #e2e2e9;
+    --on-surface: #191c20;
+    --on-surface-variant: #44474e;
+    --outline: #74777f;
+    --outline-variant: #c4c6d0;
+    --inverse-surface: #2e3036;
+    --inverse-on-surface: #f0f0f7;
+    --font: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / .3), 0 1px 3px 1px rgb(0 0 0 / .15);
+    --shadow-3: 0 1px 3px rgb(0 0 0 / .3), 0 4px 8px 3px rgb(0 0 0 / .15);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.new {
-    background: #faca52;
+@media (prefers-color-scheme: dark) {
+    :root {
+        --primary: #aac7ff;
+        --on-primary: #0a305f;
+        --primary-container: #284777;
+        --on-primary-container: #d6e3ff;
+        --secondary-container: #3e4759;
+        --on-secondary-container: #dae2f9;
+        --surface: #111318;
+        --surface-container-low: #191c20;
+        --surface-container: #1d2024;
+        --surface-container-high: #282a2f;
+        --surface-container-highest: #33353a;
+        --on-surface: #e2e2e9;
+        --on-surface-variant: #c4c6d0;
+        --outline: #8e9099;
+        --outline-variant: #44474e;
+        --inverse-surface: #e2e2e9;
+        --inverse-on-surface: #2e3036;
+    }
 }
 
-.noLongerNew {
-    background: none;
-    transition: background .5s linear;
-}
-
-body.dragOver {
-    background: #eef;
+* {
+    box-sizing: border-box;
 }
 
 [hidden] {
     display: none !important;
 }
 
-/* Overall design */
 body {
-    font-family: sans-serif;
     margin: 0;
+    min-height: 100vh;
+    padding-bottom: calc(96px + var(--safe-bottom));
+    background: var(--surface);
+    color: var(--on-surface);
+    font: 400 14px/20px var(--font);
+    -webkit-tap-highlight-color: transparent;
 }
 
-h1 {
-    background: #eee;
-    padding: .5em;
-    margin: 0;
-    overflow-wrap: anywhere;
+svg {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
 }
 
-#bar {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
+button, input, select {
+    font: inherit;
+    color: inherit;
+}
+
+:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
+}
+
+/* Buttons */
+.icon-btn, .text-btn, .fab, #actionbar button {
+    display: inline-flex;
     align-items: center;
-    gap: .5em;
-    margin: 1em;
+    justify-content: center;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    text-decoration: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.icon-btn {
+    width: 40px;
+    height: 40px;
+    margin: 4px;
+    padding: 0;
+    border-radius: 50%;
+    color: var(--on-surface-variant);
+}
+
+.text-btn {
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 20px;
+    color: var(--primary);
+    font-weight: 500;
+}
+
+.text-btn.filled {
+    padding: 0 24px;
+    background: var(--primary);
+    color: var(--on-primary);
+}
+
+/* State layers */
+.icon-btn:hover, .text-btn:hover, #actionbar button:hover:enabled, #nav a:hover {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.icon-btn:active, .text-btn:active, #actionbar button:active:enabled {
+    background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.text-btn.filled:hover {
+    background: color-mix(in srgb, var(--on-primary) 8%, var(--primary));
+    box-shadow: var(--shadow-1);
+}
+
+/* Top app bar */
+.appbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    min-height: 64px;
+    padding: env(safe-area-inset-top, 0px) 4px 0;
+    background: var(--surface);
+    transition: background .2s;
+}
+
+.appbar.scrolled {
+    background: var(--surface-container);
+}
+
+.appbar h1 {
+    flex: 1;
+    min-width: 0;
+    margin: 0 12px;
+    overflow: hidden;
+    font: 400 22px/28px var(--font);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 #toolbar {
     display: flex;
-    flex-wrap: wrap;
+}
+
+.selecting #select-button {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+}
+
+#toolbar form {
+    display: contents;
+}
+
+/* Breadcrumbs */
+#nav {
+    display: flex;
     align-items: center;
-    gap: .5em;
+    overflow-x: auto;
+    padding: 0 12px 8px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    scrollbar-width: none;
 }
 
-ul {
-    list-style-type: none;
-    display: table;
+#nav a {
+    padding: 6px 8px;
+    border-radius: 8px;
+    color: inherit;
+    font-weight: 500;
+    text-decoration: none;
 }
 
-ul li {
-    display: table-row;
+#nav a:last-child {
+    color: var(--on-surface);
 }
 
-ul li > * {
-    display: table-cell;
-    vertical-align: middle;
-    text-align: left;
-    padding: .1em .5em;
+#nav svg {
+    width: 18px;
+    height: 18px;
+}
+
+main {
+    max-width: 1040px;
+    margin: 0 auto;
+}
+
+/* File list */
+#files {
+    margin: 0;
+    padding: 8px 0;
+    list-style: none;
+}
+
+#files:empty {
+    display: none;
 }
 
 #files li {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 56px;
+    padding: 0 16px;
     -webkit-touch-callout: none;
 }
 
-#files a, #files .name {
+#files li:hover {
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
+
+#files li.selected {
+    background: var(--secondary-container);
+}
+
+#files li.new {
+    background: var(--primary-container);
+}
+
+#files li.noLongerNew {
+    background: transparent;
+    transition: background .5s linear;
+}
+
+#files li > a, #files li > .row {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    align-self: stretch;
+    gap: 16px;
+    min-width: 0;
+    padding: 8px 0;
+    color: inherit;
+    text-decoration: none;
+}
+
+#files a:focus-visible {
+    outline-offset: -3px;
+}
+
+#files img {
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+}
+
+#files .text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+#files .name {
+    font-size: 16px;
+    line-height: 24px;
     overflow-wrap: anywhere;
+}
+
+.annotation, .message, .info {
+    color: var(--on-surface-variant);
+}
+
+.annotation:empty {
+    display: none;
+}
+
+.hide {
+    opacity: 0;
+    transition: opacity .5s linear;
 }
 
 @media (pointer: coarse) {
@@ -88,6 +307,12 @@ ul li > * {
         user-select: none;
         -webkit-user-select: none;
     }
+}
+
+.empty {
+    margin: 64px 16px;
+    color: var(--on-surface-variant);
+    text-align: center;
 }
 
 /* Selection */
@@ -101,190 +326,558 @@ body:not(.selecting) #files .check {
     -webkit-user-select: none;
 }
 
-#files li.selected {
-    background: #dde6ff;
+input[type=checkbox] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--primary);
+}
+
+.check {
+    display: flex;
 }
 
 #actionbar {
     position: fixed;
-    left: 0;
     right: 0;
     bottom: 0;
+    left: 0;
+    z-index: 3;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: .5em;
-    padding: .75em 1em;
-    background: #eee;
-    border-top: 1px solid #ccc;
+    gap: 4px;
+    padding: 8px 8px calc(8px + var(--safe-bottom));
+    background: var(--surface-container);
+    box-shadow: var(--shadow-1);
 }
 
 #actionbar label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     margin-right: auto;
+    font-size: 16px;
+    font-weight: 500;
+    white-space: nowrap;
 }
 
-#toolbar form {
-    margin: 0;
+#actionbar button[data-action]:not(.icon-btn) {
+    flex-direction: column;
+    gap: 4px;
+    min-width: 56px;
+    padding: 4px;
+    border-radius: 16px;
+    color: var(--on-surface-variant);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
 }
 
-#actionbar button, #toolbar button {
-    padding: .4em .8em;
+#actionbar button:disabled {
+    opacity: .38;
+    cursor: default;
 }
 
-/* Upload */
-form {
-    margin: 1em 1em;
-}
-
-form h2 {
-    text-decoration: underline;
-}
-
-#dropzone .big-only {
+/* Uploads */
+.js #upload-form {
     display: none;
 }
 
-.big #upload-form h2 {
+#upload-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 16px;
+    padding: 16px;
+    border-radius: 16px;
+    background: var(--surface-container);
+}
+
+#upload-form h2 {
+    width: 100%;
+    margin: 0;
+    font: 500 16px/24px var(--font);
+}
+
+#dropzone, .folder-link {
     display: none;
 }
 
 .big #dropzone {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    text-align: center;
+    gap: 8px;
     min-height: 40vh;
-    margin-bottom: .5em;
-    border: 3px dashed #aaa;
-    border-radius: 1em;
-    color: #555;
-    font-size: 1.5em;
+    margin: 8px 16px 0;
+    padding: 24px;
+    border: 2px dashed var(--outline-variant);
+    border-radius: 28px;
+    background: var(--surface-container-low);
+    color: var(--on-surface-variant);
+    text-align: center;
     cursor: pointer;
 }
 
-.big #dropzone .big-only {
-    display: block;
+.big #dropzone:hover, .dragOver #dropzone {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 8%, var(--surface-container-low));
 }
 
-.big #dropzone input {
-    position: absolute;
-    opacity: 0;
-    width: 1px;
-    height: 1px;
+#dropzone svg {
+    width: 48px;
+    height: 48px;
+    color: var(--primary);
 }
 
-.big #dropzone:focus-within {
-    outline: 2px solid #66f;
+#dropzone strong {
+    color: var(--on-surface);
+    font: 400 22px/28px var(--font);
 }
 
-.dragOver #dropzone {
-    border-color: #66f;
+.big .folder-link {
+    display: flex;
+    margin: 8px auto 0;
+    width: fit-content;
+}
+
+body.dragOver::after {
+    content: "Drop to upload";
+    position: fixed;
+    inset: 12px;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--primary);
+    border-radius: 28px;
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    color: var(--primary);
+    font: 400 22px/28px var(--font);
+    pointer-events: none;
+}
+
+#uploads {
+    margin: 8px 16px;
+    padding: 12px 16px;
+    border-radius: 16px;
+    background: var(--surface-container);
 }
 
 #upload-summary {
-    margin: 0 1em;
-    font-weight: bold;
+    font-weight: 500;
 }
 
 #upload-progress {
-    margin-left: 1em;
+    max-height: 40vh;
+    overflow-y: auto;
 }
 
-#upload-progress .name {
-    font-weight: bold;
+.upload {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    padding-top: 4px;
+}
+
+.upload .text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.upload .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.upload .message {
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.upload .icon-btn {
+    margin: 0;
+}
+
+progress {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 4px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--secondary-container);
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+progress::-webkit-progress-bar {
+    border-radius: 2px;
+    background: var(--secondary-container);
+}
+
+progress::-webkit-progress-value {
+    border-radius: 2px;
+    background: var(--primary);
+}
+
+progress::-moz-progress-bar {
+    border-radius: 2px;
+    background: var(--primary);
+}
+
+#fabs {
+    position: fixed;
+    right: 16px;
+    bottom: calc(16px + var(--safe-bottom));
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 16px;
+}
+
+html:not(.js) #fabs, .big #fabs, .selecting #fabs {
+    display: none;
+}
+
+.fab {
+    gap: 12px;
+    height: 56px;
+    padding: 0 20px 0 16px;
+    border-radius: 16px;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    font-weight: 500;
+    box-shadow: var(--shadow-3);
+}
+
+.fab.small {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 12px;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+}
+
+.fab:hover {
+    background-image: linear-gradient(color-mix(in srgb, currentColor 8%, transparent) 0 0);
+}
+
+/* Drop box */
+.subheader {
+    margin: 16px 16px 0;
+    color: var(--primary);
+    font: 500 14px/20px var(--font);
+}
+
+.row-actions {
+    display: flex;
+}
+
+/* Dialogs */
+dialog {
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    padding: 24px;
+    border: 0;
+    border-radius: 28px;
+    background: var(--surface-container-high);
+    color: var(--on-surface);
+    box-shadow: var(--shadow-3);
+}
+
+dialog::backdrop {
+    background: rgb(0 0 0 / .32);
+}
+
+dialog h2 {
+    margin: 0 0 16px;
+    font: 400 24px/32px var(--font);
     overflow-wrap: anywhere;
 }
 
-.dropbox #files {
-    margin-top: 0;
+dialog h3 {
+    margin: 24px 0 0;
+    color: var(--primary);
+    font: 500 14px/20px var(--font);
 }
 
-.dropbox h2 {
-    margin: 1em 1em 0;
-    font-size: 1.2em;
+dialog p {
+    margin: 0 0 16px;
+    color: var(--on-surface-variant);
 }
 
-.row-actions button {
-    border: none;
-    background: none;
-    font-size: 1.1em;
-    cursor: pointer;
-}
-
-/* Share dialog */
-dialog {
-    width: calc(100% - 3em);
-    max-width: 40em;
-}
-
-dialog label {
+.field {
+    position: relative;
     display: block;
-    margin: .5em 0;
+    margin: 16px 0;
+}
+
+.field span {
+    position: absolute;
+    top: -8px;
+    left: 12px;
+    padding: 0 4px;
+    background: var(--surface-container-high);
+    color: var(--on-surface-variant);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.field input, .field select {
+    width: 100%;
+    height: 56px;
+    padding: 0 16px;
+    border: 1px solid var(--outline);
+    border-radius: 4px;
+    background: transparent;
+    font-size: 16px;
+}
+
+.field select option {
+    background: var(--surface-container-high);
+}
+
+.field :focus {
+    border: 2px solid var(--primary);
+    padding: 0 15px;
+    outline: 0;
+}
+
+.field:focus-within span {
+    color: var(--primary);
+}
+
+.dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 24px;
 }
 
 #share-list {
-    display: block;
+    margin: 0;
     padding: 0;
+    list-style: none;
 }
 
 #share-list li {
-    display: block;
-    margin: .75em 0;
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--outline-variant);
 }
 
-#share-list li > * {
-    display: inline;
-    padding: 0;
+#share-list li:last-child {
+    border-bottom: 0;
+}
+
+#share-list .text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+#share-list .name {
+    font-size: 16px;
+    line-height: 24px;
 }
 
 #share-list li.here .name {
-    text-decoration: underline;
+    color: var(--primary);
 }
 
 #share-list .url {
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-    margin: .25em 0;
+    grid-column: 1 / -1;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--surface-container-highest);
+    font-size: 13px;
 }
 
-#share-list .info {
-    color: #555;
+#snackbar {
+    inset: auto auto calc(24px + var(--safe-bottom)) 50%;
+    max-width: min(560px, calc(100vw - 32px));
+    margin: 0;
+    padding: 14px 16px;
+    border: 0;
+    border-radius: 4px;
+    background: var(--inverse-surface);
+    color: var(--inverse-on-surface);
+    box-shadow: var(--shadow-3);
+    transform: translateX(-50%);
+    white-space: pre-line;
+}
+
+.selecting #snackbar {
+    bottom: calc(96px + var(--safe-bottom));
+}
+
+/* Medium and expanded windows */
+@media (min-width: 840px) {
+    .appbar {
+        padding: 0 12px;
+    }
+
+    main {
+        padding: 0 24px;
+    }
+
+    #uploads, .big #dropzone {
+        margin-right: 0;
+        margin-left: 0;
+    }
+
+    #files {
+        overflow: hidden;
+        border-radius: 16px;
+        background: var(--surface-container-low);
+    }
+
+    #files .text {
+        flex-direction: row;
+        align-items: center;
+        gap: 16px;
+    }
+
+    #files .name {
+        flex: 1;
+    }
+
+    .annotation {
+        white-space: nowrap;
+    }
+
+    #fabs {
+        right: 24px;
+        bottom: 24px;
+    }
+
+    #actionbar {
+        right: auto;
+        bottom: 24px;
+        left: 50%;
+        gap: 8px;
+        padding: 8px 16px;
+        border-radius: 28px;
+        background: var(--surface-container-high);
+        box-shadow: var(--shadow-3);
+        transform: translateX(-50%);
+    }
+
+    #actionbar label {
+        margin-right: 16px;
+    }
+
+    #actionbar button[data-action]:not(.icon-btn) {
+        flex-direction: row;
+        gap: 8px;
+        height: 40px;
+        padding: 0 16px 0 12px;
+        border-radius: 20px;
+        font-size: 14px;
+    }
 }
 </style>
 </head>
 <body class="{{if .Big}}big{{end}} {{if .DropBox}}dropbox{{end}}">
-<h1>{{.Heading}}</h1>
-{{if not .DropBox}}
-<div id="bar">
-<div id="nav">
-{{range $component := .DirComponents}}
-    / <a href="{{$root}}{{$component.Link}}">{{$component.Name}}</a>
+<!-- Material Symbols (Apache 2.0) -->
+<svg hidden>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></symbol>
+    <symbol id="i-folder-upload" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10zM8 13.01l1.41 1.41L11 12.84V17h2v-4.16l1.59 1.59L16 13.01 12.01 9 8 13.01z"/></symbol>
+    <symbol id="i-new-folder" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></symbol>
+</svg>
+
+<header class="appbar">
+    {{if .ParentLink}}<a class="icon-btn" href="{{$root}}{{.ParentLink}}" title="Up" aria-label="Up"><svg><use href="#i-back"/></svg></a>{{end}}
+    <h1>{{.FolderName}}</h1>
+    {{if not .DropBox}}
+    <div id="toolbar">
+        <form action="{{$root}}/.well-known/archive{{.DirLink}}" id="download-form"><button class="icon-btn" title="Download folder as archive" aria-label="Download folder as archive"><svg><use href="#i-download"/></svg></button></form>
+        {{if .Write}}<button id="mkdir-button" class="icon-btn" title="New folder" aria-label="New folder" hidden><svg><use href="#i-new-folder"/></svg></button>{{end}}
+        {{if .Admin}}<button id="share-button" class="icon-btn" title="Share" aria-label="Share" hidden><svg><use href="#i-share"/></svg></button>{{end}}
+        <button id="select-button" class="icon-btn" title="Select" aria-label="Select" hidden><svg><use href="#i-select"/></svg></button>
+    </div>
+    {{end}}
+</header>
+
+<main>
+{{if and .ParentLink (not .DropBox)}}
+<nav id="nav" aria-label="Folders">
+    {{- range $i, $component := .DirComponents}}{{if $i}}<svg aria-hidden="true"><use href="#i-chevron"/></svg>{{end}}<a href="{{$root}}{{$component.Link}}">{{$component.Name}}</a>{{end -}}
+</nav>
 {{end}}
-</div>
-<div id="toolbar">
-    <form action="{{$root}}/.well-known/archive{{.DirLink}}" id="download-form"><button>Download directory as archive</button></form>
-    {{if .Write}}<button id="mkdir-button" hidden>New folder</button>{{end}}
-    {{if .Admin}}<button id="share-button" hidden>Share…</button>{{end}}
-    <button id="select-button" hidden>Select</button>
-</div>
-</div>
+
+{{if .Write}}
+<label id="dropzone" for="file-input" tabindex="0">
+    <svg><use href="#i-cloud"/></svg>
+    <strong>Tap to add photos or files</strong>
+    <span>or drop them here</span>
+</label>
+<label class="text-btn folder-link" for="folder-input" tabindex="0" hidden>Choose a folder instead</label>
+<section id="uploads" aria-live="polite" hidden>
+    <div id="upload-summary"></div>
+    <div id="upload-progress">
+        <template id="upload-progress-template">
+            <div class="upload">
+                <span class="text"><span class="name"></span><span class="message"></span></span>
+                <button class="icon-btn abort" title="Cancel" aria-label="Cancel"><svg><use href="#i-close"/></svg></button>
+                <button class="icon-btn dismiss" title="Dismiss" aria-label="Dismiss" hidden><svg><use href="#i-close"/></svg></button>
+                <progress max="1000" value="0" class="progress"></progress>
+            </div>
+        </template>
+    </div>
+</section>
+{{end}}
+
+{{if not .DropBox}}
 <ul id="files">
-{{range $file := .Files}}
+{{- range $file := .Files}}
     <li data-name="{{$file.Name}}"{{if $file.Dir}} data-dir{{end}}{{if $file.Modifiable}} data-modifiable{{end}}>
         <span class="check"><input type="checkbox" class="select" tabindex="-1" aria-label="Select"></span>
-        <img src="{{$root}}{{$file.Icon}}" alt="">
-        <a href="./{{$file.Link}}">{{$file.Name}}</a>
-        <span class="annotation">{{$file.Annotation}}</span>
+        <a href="./{{$file.Link}}"><img src="{{$root}}{{$file.Icon}}" alt=""><span class="text"><span class="name">{{$file.Name}}</span><span class="annotation">{{$file.Annotation}}</span></span></a>
     </li>
-{{end}}
+{{- end -}}
 </ul>
+{{if and (not .Files) (not .Write)}}<p class="empty">This folder is empty</p>{{end}}
 <template id="directory-item">
     <li>
         <span class="check"><input type="checkbox" class="select" tabindex="-1" aria-label="Select"></span>
-        <img src="" alt="">
-        <a href=""></a>
-        <span class="annotation"></span>
+        <a href=""><img src="" alt=""><span class="text"><span class="name"></span><span class="annotation"></span></span></a>
+    </li>
+</template>
+{{else}}
+<h2 class="subheader" id="yours"{{if not .Files}} hidden{{end}}>Your uploads</h2>
+<ul id="files">
+{{- range $file := .Files}}
+    <li data-name="{{$file.Name}}" data-modifiable>
+        <div class="row"><img src="{{$root}}{{$file.Icon}}" alt=""><span class="text"><span class="name">{{$file.Name}}</span><span class="annotation">{{$file.Annotation}}</span></span></div>
+        <span class="row-actions" hidden><button class="icon-btn rename" title="Rename" aria-label="Rename"><svg><use href="#i-edit"/></svg></button><button class="icon-btn delete" title="Delete" aria-label="Delete"><svg><use href="#i-delete"/></svg></button></span>
+    </li>
+{{- end -}}
+</ul>
+<template id="directory-item">
+    <li>
+        <div class="row"><img src="" alt=""><span class="text"><span class="name"></span><span class="annotation"></span></span></div>
+        <span class="row-actions"><button class="icon-btn rename" title="Rename" aria-label="Rename"><svg><use href="#i-edit"/></svg></button><button class="icon-btn delete" title="Delete" aria-label="Delete"><svg><use href="#i-delete"/></svg></button></span>
     </li>
 </template>
 {{end}}
@@ -293,74 +886,57 @@ dialog label {
 <form method="post" enctype="multipart/form-data" action="{{$root}}/.well-known/upload" id="upload-form">
     <h2>Upload</h2>
     <input type="hidden" name="path" value="{{.DirName}}">
-    <label id="dropzone">
-        <input type="file" name="file" multiple>
-        <span class="big-only">Tap to add photos or files<br><small>or drop them here</small></span>
-    </label>
-    <input type="submit"><br/>
-    <span id="folder-toggle-text" hidden>(Click to switch to uploading <a href="#" id="folder-toggle">a directory</a> instead)</span>
+    <input type="file" name="file" id="file-input" multiple>
+    <input type="submit" class="text-btn filled" value="Upload">
 </form>
-<div id="upload-summary" aria-live="polite" hidden></div>
-<div id="upload-progress">
-    <template id="upload-progress-template">
-        <div>
-            <progress max="1000" value="0" class="progress"></progress>
-            <span class="name"></span>
-            <button class="abort" title="Abort">❌</button>
-            <button class="dismiss" title="Dismiss" hidden>✖</button>
-            <span class="message"></span>
-        </div>
-    </template>
-</div>
+<input type="file" id="folder-input" webkitdirectory hidden>
 {{end}}
+</main>
 
-{{if .DropBox}}
-<h2 id="yours"{{if not .Files}} hidden{{end}}>Your uploads</h2>
-<ul id="files">
-{{range $file := .Files}}
-    <li data-name="{{$file.Name}}" data-modifiable>
-        <img src="{{$root}}{{$file.Icon}}" alt="">
-        <span class="name">{{$file.Name}}</span>
-        <span class="annotation">{{$file.Annotation}}</span>
-        <span class="row-actions" hidden><button class="rename" title="Rename">✏️</button><button class="delete" title="Delete">🗑️</button></span>
-    </li>
-{{end}}
-</ul>
-<template id="directory-item">
-    <li>
-        <img src="" alt="">
-        <span class="name"></span>
-        <span class="annotation"></span>
-        <span class="row-actions" hidden><button class="rename" title="Rename">✏️</button><button class="delete" title="Delete">🗑️</button></span>
-    </li>
-</template>
+{{if and .Write (not .DropBox)}}
+<div id="fabs">
+    <label class="fab small" for="folder-input" tabindex="0" title="Upload a folder" aria-label="Upload a folder" hidden><svg><use href="#i-folder-upload"/></svg></label>
+    <label class="fab" for="file-input" tabindex="0"><svg><use href="#i-upload"/></svg>Upload</label>
+</div>
 {{end}}
 
 {{if not .DropBox}}
 <div id="actionbar" hidden>
-    <label><input type="checkbox" id="select-all"> <span id="selection-count" aria-live="polite">0 selected</span></label>
-    <button data-action="download">Download</button>
+    <button data-action="cancel" class="icon-btn" title="Cancel" aria-label="Cancel"><svg><use href="#i-close"/></svg></button>
+    <label><input type="checkbox" id="select-all" aria-label="Select all"> <span id="selection-count" aria-live="polite">0 selected</span></label>
+    <button data-action="download"><svg><use href="#i-download"/></svg>Download</button>
     {{if .Write}}
-    <button data-action="rename">Rename</button>
-    <button data-action="delete">Delete</button>
+    <button data-action="rename"><svg><use href="#i-edit"/></svg>Rename</button>
+    <button data-action="delete"><svg><use href="#i-delete"/></svg>Delete</button>
     {{end}}
-    <button data-action="cancel">Cancel</button>
 </div>
 {{end}}
+
+<dialog id="ask-dialog">
+    <form method="dialog">
+        <h2></h2>
+        <p></p>
+        <label class="field"><span>Name</span><input name="value" autocomplete="off"></label>
+        <div class="dialog-actions">
+            <button type="button" class="text-btn cancel">Cancel</button>
+            <button value="ok" class="text-btn ok">OK</button>
+        </div>
+    </form>
+</dialog>
 
 {{if .Admin}}
 <dialog id="share-dialog">
     <form id="share-form">
         <h2>Share this folder</h2>
-        <label>Name<br><input name="name" value="{{.FolderName}}" required></label>
-        <label>Access<br>
+        <label class="field"><span>Name</span><input name="name" value="{{.FolderName}}" required></label>
+        <label class="field"><span>Access</span>
             <select name="mode">
                 <option value="dropbox">Upload only</option>
                 <option value="write">Upload and view</option>
                 <option value="read">View only</option>
             </select>
         </label>
-        <label>Valid for<br>
+        <label class="field"><span>Valid for</span>
             <select name="days">
                 <option value="1">1 day</option>
                 <option value="7" selected>1 week</option>
@@ -368,19 +944,25 @@ dialog label {
                 <option value="365">1 year</option>
             </select>
         </label>
-        <p><button type="submit">Create link</button> <button type="button" class="close">Close</button></p>
+        <div class="dialog-actions">
+            <button type="button" class="text-btn close">Close</button>
+            <button type="submit" class="text-btn filled">Create link</button>
+        </div>
     </form>
     <h3>Links</h3>
     <ul id="share-list"></ul>
     <template id="share-item">
         <li>
-            <b class="name"></b> <span class="info"></span>
-            <input readonly class="url">
-            <button class="copy">Copy</button> <button class="revoke">Revoke</button>
+            <span class="text"><span class="name"></span><span class="info"></span></span>
+            <button class="icon-btn copy" title="Copy link" aria-label="Copy link"><svg><use href="#i-copy"/></svg></button>
+            <button class="icon-btn revoke" title="Revoke" aria-label="Revoke"><svg><use href="#i-delete"/></svg></button>
+            <input readonly class="url" aria-label="Link">
         </li>
     </template>
 </dialog>
 {{end}}
+
+<div id="snackbar" popover="manual" role="status"></div>
 
 <script type="application/javascript">
 (() => {
@@ -392,6 +974,55 @@ dialog label {
     /* The listed directory relative to the root, "" for the root itself */
     const here = cfg.dir.replace(/^\/+|\/+$/g, "");
     const pathOf = (name) => here ? here + "/" + name : name;
+    const setIcon = (button, icon) => button.querySelector("use").setAttribute("href", "#i-" + icon);
+
+    /* Material dialog in place of prompt() and confirm(). Resolves to the
+       entered text, to true if confirmed without a text field, or to null. */
+    function ask(title, {text = "", value = null, ok = "OK"} = {}) {
+        const dialog = $("#ask-dialog");
+        const field = dialog.querySelector("input");
+        dialog.querySelector("h2").textContent = title;
+        dialog.querySelector("p").textContent = text;
+        dialog.querySelector("p").hidden = !text;
+        field.parentNode.hidden = value === null;
+        field.required = value !== null;
+        field.value = value || "";
+        dialog.querySelector(".ok").textContent = ok;
+        dialog.returnValue = "";
+        dialog.showModal();
+        if(value !== null) {
+            /* Select the name without its extension */
+            const dot = field.value.lastIndexOf(".");
+            field.setSelectionRange(0, dot > 0 ? dot : field.value.length);
+        }
+        return new Promise(resolve => dialog.addEventListener("close", () =>
+            resolve(dialog.returnValue != "ok" ? null : value === null ? true : field.value), {once: true}));
+    }
+    $("#ask-dialog .cancel").addEventListener("click", () => $("#ask-dialog").close());
+
+    /* Snackbar, in place of alert() */
+    let toastTimer = null;
+    function toast(message) {
+        const snackbar = $("#snackbar");
+        snackbar.textContent = message;
+        if(snackbar.matches(":popover-open")) {
+            snackbar.hidePopover();
+        }
+        snackbar.showPopover();
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => snackbar.hidePopover(), 5000);
+    }
+
+    /* Labels opening file pickers work with the keyboard, too */
+    document.querySelectorAll("label[for][tabindex]").forEach(label => label.addEventListener("keydown", (e) => {
+        if(e.key == "Enter" || e.key == " ") {
+            e.preventDefault();
+            label.click();
+        }
+    }));
+
+    const appbar = $(".appbar");
+    window.addEventListener("scroll", () => appbar.classList.toggle("scrolled", window.scrollY > 0), {passive: true});
 
     function humanSize(bytes) {
         const units = [[1 << 30, "GiB"], [1 << 20, "MiB"], [1 << 10, "KiB"], [1, "B"]];
@@ -414,17 +1045,16 @@ dialog label {
         li.toggleAttribute("data-dir", file.dir);
         li.toggleAttribute("data-modifiable", file.modifiable || cfg.dropBox);
         li.querySelector("img").src = cfg.root + file.icon;
-        const name = li.querySelector("a, .name");
-        name.textContent = file.name;
-        if(name.tagName == "A") {
-            name.href = "./" + file.link;
+        li.querySelector(".name").textContent = file.name;
+        const a = li.querySelector("a");
+        if(a) {
+            a.href = "./" + file.link;
         }
         li.querySelector(".annotation").textContent = file.annotation;
     }
 
     function addRow(file) {
         const li = $("#directory-item").content.firstElementChild.cloneNode(true);
-        li.querySelector(".row-actions")?.removeAttribute("hidden");
         updateRow(li, file);
         const rows = [...files.children];
         const existing = rows.find(row => row.dataset.name == file.name);
@@ -470,7 +1100,7 @@ dialog label {
     async function renameRow(li) {
         const old = li.dataset.name;
         const base = old.replace(/^.*\//, "");
-        const name = prompt("New name", base);
+        const name = await ask("Rename", {value: base, ok: "Rename"});
         if(!name || name == base) {
             return false;
         }
@@ -482,7 +1112,7 @@ dialog label {
             return true;
         }
         catch(err) {
-            alert("Rename failed: " + err.message);
+            toast("Rename failed: " + err.message);
             return false;
         }
     }
@@ -490,10 +1120,11 @@ dialog label {
     async function deleteRows(rows) {
         const folders = rows.filter(li => li.hasAttribute("data-dir")).length;
         const plural = (n, word) => n + " " + word + (n == 1 ? "" : "s");
-        const message = rows.length == 1 ?
-            `Delete ${rows[0].dataset.name}${folders ? " and everything in it" : ""}?` :
-            `Delete ${[plural(rows.length - folders, "file"), plural(folders, "folder")].filter(s => s[0] != "0").join(" and ")}${folders ? ", including everything in them" : ""}?`;
-        if(!confirm(message)) {
+        const title = rows.length == 1 ?
+            `Delete ${rows[0].dataset.name}?` :
+            `Delete ${[plural(rows.length - folders, "file"), plural(folders, "folder")].filter(s => s[0] != "0").join(" and ")}?`;
+        const text = (folders ? (rows.length == 1 ? "Everything in it goes, too. " : "Everything in them goes, too. ") : "") + "This can't be undone.";
+        if(!await ask(title, {text: text, ok: "Delete"})) {
             return false;
         }
         const errors = [];
@@ -501,7 +1132,7 @@ dialog label {
             () => removeRow(li),
             err => errors.push(li.dataset.name + ": " + err.message))));
         if(errors.length) {
-            alert("Some items could not be deleted:\n" + errors.join("\n"));
+            toast("Some items could not be deleted:\n" + errors.join("\n"));
         }
         return true;
     }
@@ -707,7 +1338,7 @@ dialog label {
     if(mkdirButton) {
         mkdirButton.hidden = false;
         mkdirButton.addEventListener("click", async () => {
-            const name = prompt("Folder name");
+            const name = await ask("New folder", {value: "", ok: "Create"});
             if(!name) {
                 return;
             }
@@ -715,7 +1346,7 @@ dialog label {
                 addRow(await post("mkdir", {path: pathOf(name)}));
             }
             catch(err) {
-                alert("Could not create folder: " + err.message);
+                toast("Could not create folder: " + err.message);
             }
         });
     }
@@ -732,11 +1363,11 @@ dialog label {
                 const li = $("#share-item").content.firstElementChild.cloneNode(true);
                 const folder = share.path == "." ? "/" : "/" + share.path;
                 li.querySelector(".name").textContent = share.name;
-                li.querySelector(".info").textContent = ` · ${modes[share.mode]} · ${folder} · until ${new Date(share.expires).toLocaleString()}`;
+                li.querySelector(".info").textContent = `${modes[share.mode]} · ${folder} · until ${new Date(share.expires).toLocaleString()}`;
                 li.classList.toggle("here", share.path == (here || "."));
                 const url = li.querySelector(".url");
                 url.value = new URL(cfg.root + "/s/" + share.token + "/", location.href).href;
-                li.querySelector(".copy").addEventListener("click", async (e) => {
+                li.querySelector(".copy").addEventListener("click", async () => {
                     url.select();
                     try {
                         await navigator.clipboard.writeText(url.value);
@@ -744,14 +1375,13 @@ dialog label {
                     catch(err) {
                         document.execCommand("copy");
                     }
-                    e.target.textContent = "Copied";
-                    setTimeout(() => e.target.textContent = "Copy", 1500);
+                    toast("Link copied");
                 });
                 li.querySelector(".revoke").addEventListener("click", async () => {
-                    if(confirm(`Revoke the link "${share.name}"? It stops working immediately.`)) {
+                    if(await ask(`Revoke "${share.name}"?`, {text: "The link stops working immediately.", ok: "Revoke"})) {
                         const res = await fetch(cfg.root + "/.well-known/shares/" + share.token, {method: "DELETE"});
                         if(!res.ok) {
-                            alert("Could not revoke the link: " + (await res.text()));
+                            toast("Could not revoke the link: " + (await res.text()));
                         }
                         loadShares();
                     }
@@ -775,7 +1405,7 @@ dialog label {
             fields.append("path", here || ".");
             const res = await fetch(cfg.root + "/.well-known/shares", {method: "POST", body: fields});
             if(!res.ok) {
-                alert("Could not create link: " + (await res.text()));
+                toast("Could not create link: " + (await res.text()));
                 return;
             }
             loadShares((await res.json()).token);
@@ -789,6 +1419,7 @@ dialog label {
     /* Uploads: each file is sent in chunks, resuming where the server is after connection problems */
     const form = $("#upload-form");
     const formFileField = form.querySelector("input[name=file]");
+    const folderField = $("#folder-input");
     const PARALLEL = 3;
     let chunkSize = 8 << 20;
     const uploads = [];
@@ -816,7 +1447,7 @@ dialog label {
         const left = active.filter(u => u.state == "queued" || u.state == "running")
             .reduce((sum, u) => sum + u.file.size - u.sent, 0);
         const summary = $("#upload-summary");
-        summary.hidden = active.length == 0;
+        $("#uploads").hidden = active.length == 0;
         summary.textContent = `${done} of ${active.length} uploaded` +
             (failed ? `, ${failed} failed` : "") +
             (running || queue.length ? ` · ${humanSize(left)} left` : "");
@@ -986,7 +1617,7 @@ dialog label {
         fail(msg) {
             this.state = "failed";
             this.message.textContent = "Failed: " + msg;
-            this.button.textContent = "↻";
+            setIcon(this.button, "retry");
             this.button.title = "Retry";
             this.dismiss.hidden = false;
             updateSummary();
@@ -994,8 +1625,8 @@ dialog label {
 
         retry() {
             this.state = "queued";
-            this.button.textContent = "❌";
-            this.button.title = "Abort";
+            setIcon(this.button, "close");
+            this.button.title = "Cancel";
             this.dismiss.hidden = true;
             queue.push(this);
             pump();
@@ -1041,27 +1672,16 @@ dialog label {
     }
 
     /* Upload right away when files are picked */
-    form.querySelector("[type=submit]").hidden = true;
-    formFileField.addEventListener("change", () => {
-        for(const file of formFileField.files) {
-            new FileUpload(file, file.webkitRelativePath || file.name);
-        }
-        formFileField.value = "";
-    });
+    for(const field of [formFileField, folderField]) {
+        field.addEventListener("change", () => {
+            for(const file of field.files) {
+                new FileUpload(file, file.webkitRelativePath || file.name);
+            }
+            field.value = "";
+        });
+    }
     form.addEventListener("submit", (e) => e.preventDefault());
-
-    $("#folder-toggle-text").hidden = false;
-    $("#folder-toggle").addEventListener("click", (e) => {
-        e.preventDefault();
-        if(e.target.innerText == "a directory") {
-            formFileField.setAttribute("webkitdirectory", "webkitdirectory");
-            e.target.innerText = "a file";
-        }
-        else {
-            formFileField.removeAttribute("webkitdirectory");
-            e.target.innerText = "a directory";
-        }
-    });
+    document.querySelectorAll("label[for=folder-input]").forEach(label => label.hidden = false);
 
     /* Catch DragNDrop events for upload */
     document.body.addEventListener("dragenter", (e) => {
