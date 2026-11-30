@@ -43,18 +43,6 @@ type recentUpload struct {
 	time   time.Time
 }
 
-// A request body that fails after 30s without data, so that a connection that
-// silently died doesn't block its upload until TCP gives up
-type idleTimeoutReader struct {
-	r  io.Reader
-	rc *http.ResponseController
-}
-
-func (r idleTimeoutReader) Read(p []byte) (int, error) {
-	r.rc.SetReadDeadline(time.Now().Add(30 * time.Second))
-	return r.r.Read(p)
-}
-
 // Handler for file access, with what a request may do taken from its access.
 //
 // Endpoints, relative to access.prefix:
@@ -393,8 +381,7 @@ func uploadChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Bytes received before a connection drops are kept, the client resumes after them
-	body := idleTimeoutReader{r.Body, http.NewResponseController(w)}
-	n, err := io.Copy(handle, io.LimitReader(body, size-offset+1))
+	n, err := io.Copy(handle, io.LimitReader(r.Body, size-offset+1))
 	offset += n
 	if err == nil && offset == size {
 		err = handle.Sync()

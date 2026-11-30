@@ -65,6 +65,8 @@ func Serve(cmd *cobra.Command, args []string) {
 	s := &http.Server{
 		Handler: httpd.WithHttpLogging(httpd.WithAuth(handler, auth)),
 		TLSConfig: tlsConfig,
+		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout: 2 * time.Minute,
 	}
 
 	if b, _ := cmd.Flags().GetBool("bonjour"); b {

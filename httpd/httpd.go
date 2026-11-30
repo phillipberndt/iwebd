@@ -69,6 +69,7 @@ func runServer(cmd *cobra.Command, h http.Handler) {
 		Handler:           WithHttpLogging(http.NewCrossOriginProtection().Handler(h)),
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 	}
 
 	var defaultPort uint16
