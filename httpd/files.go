@@ -13,10 +13,12 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"facette.io/natsort"
@@ -377,6 +379,11 @@ func uploadChunk(w http.ResponseWriter, r *http.Request) {
 	}
 	if q.Get("offset") != strconv.FormatInt(offset, 10) {
 		writeJSON(w, http.StatusConflict, uploadStatus{Offset: offset})
+		return
+	}
+	var disk syscall.Statfs_t
+	if syscall.Statfs(filepath.Dir(partial), &disk) == nil && uint64(size-offset) > disk.Bavail*uint64(disk.Bsize) {
+		http.Error(w, "Not enough disk space", http.StatusInsufficientStorage)
 		return
 	}
 

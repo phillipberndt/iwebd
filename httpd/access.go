@@ -37,8 +37,9 @@ type access struct {
 	// Create and revoke share links.
 	admin bool
 
-	// Directory for unfinished uploads. "" keeps them as hidden files next
-	// to their target, ".<hash>.iwebd-partial".
+	// Directory for unfinished uploads, which are named "<owner>-<hash>",
+	// owner being the share's token or "admin". "" keeps them as hidden
+	// files next to their target, ".<hash>.iwebd-partial".
 	partialDir string
 	// List dotfiles.
 	showHidden bool
@@ -168,7 +169,11 @@ func (a *access) partialPath(rel, key string, create bool) (string, error) {
 	}
 	name := shortHash(a.prefix, a.rootPath, session, rel, key)
 	if a.partialDir != "" {
-		return filepath.Join(a.partialDir, name), nil
+		owner := strings.TrimPrefix(a.prefix, "/s/")
+		if owner == "" {
+			owner = "admin"
+		}
+		return filepath.Join(a.partialDir, owner+"-"+name), nil
 	}
 	dir := path.Dir(rel)
 	if create {

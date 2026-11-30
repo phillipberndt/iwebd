@@ -1582,7 +1582,7 @@ dialog p {
                         /* A proxy limiting request sizes */
                         chunkSize = Math.min(chunkSize, chunk.size >> 1);
                     }
-                    else if((err.status >= 400 && err.status < 500) || ++failures > 8) {
+                    else if((err.status >= 400 && err.status < 500) || err.status == 507 || ++failures > 8) {
                         this.fail(err.message);
                         return;
                     }

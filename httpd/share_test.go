@@ -199,3 +199,23 @@ func TestShareRootUploadsSeparate(t *testing.T) {
 		t.Fatalf("guest sees the admin's finished upload: %s", got)
 	}
 }
+
+// Unfinished uploads go when their share does, and can't exceed free space
+func TestSharePartials(t *testing.T) {
+	dir := t.TempDir()
+	s, server := shareServerFor(t, dir)
+	admin := newClient(t, server)
+	admin.expect(303, "GET", "/.well-known/admin/"+s.state.AdminToken, nil)
+	prefix := createShare(admin, ".", "write")
+	guest := newClient(t, server)
+	guest.expect(507, "PUT", prefix+"/.well-known/upload/a?size=4611686018427387904&mtime=1&offset=0", "x")
+	guest.expect(200, "PUT", prefix+"/.well-known/upload/a?size=10&mtime=1&offset=0", "x")
+	admin.expect(200, "PUT", "/.well-known/upload/a?size=10&mtime=1&offset=0", "x")
+	if entries, _ := os.ReadDir(filepath.Join(dir, sharePartialDir)); len(entries) != 2 {
+		t.Fatalf("expected two partial uploads, got %v", entries)
+	}
+	admin.expect(204, "DELETE", "/.well-known/shares/"+strings.TrimPrefix(prefix, "/s/"), nil)
+	if entries, _ := os.ReadDir(filepath.Join(dir, sharePartialDir)); len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), "admin-") {
+		t.Fatalf("expected only the admin's partial upload, got %v", entries)
+	}
+}

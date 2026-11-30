@@ -134,14 +134,33 @@ func openShareServer(dir string, rotateAdmin bool) (*shareServer, error) {
 	err = s.save()
 	s.mu.Unlock()
 
-	if entries, err := os.ReadDir(s.partialPath); err == nil {
-		for _, e := range entries {
-			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > partialMaxAge {
-				os.Remove(filepath.Join(s.partialPath, e.Name()))
-			}
+	go func() {
+		for {
+			s.sweepPartials()
+			time.Sleep(time.Hour)
+		}
+	}()
+	return s, err
+}
+
+// Remove unfinished uploads that are old, or belong to a share that expired
+// or was revoked. Their names start with the share's token, or "admin".
+func (s *shareServer) sweepPartials() {
+	s.mu.Lock()
+	s.expire()
+	active := map[string]bool{"admin": true}
+	for token := range s.state.Shares {
+		active[token] = true
+	}
+	s.mu.Unlock()
+	entries, _ := os.ReadDir(s.partialPath)
+	for _, e := range entries {
+		owner, _, _ := strings.Cut(e.Name(), "-")
+		info, err := e.Info()
+		if err == nil && (!active[owner] || time.Since(info.ModTime()) > partialMaxAge) {
+			os.Remove(filepath.Join(s.partialPath, e.Name()))
 		}
 	}
-	return s, err
 }
 
 // Write the state file. Requires s.mu.
@@ -318,6 +337,7 @@ func (s *shareServer) revokeShare(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to save", http.StatusInternalServerError)
 		return
 	}
+	s.sweepPartials()
 	w.WriteHeader(http.StatusNoContent)
 }
 
