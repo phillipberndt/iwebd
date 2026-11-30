@@ -351,7 +351,7 @@ func uploadChunk(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to prepare upload", http.StatusInternalServerError)
 		return
 	}
-	if v, ok := recentUploads.Load(partial); ok {
+	if v, ok := recentUploads.Load(partial); ok && a.root != nil {
 		status := v.(recentUpload).status
 		if info, err := a.root.Stat(status.Path); err == nil && info.Size() == size {
 			writeJSON(w, http.StatusOK, status)

@@ -177,3 +177,25 @@ func TestShareExpiry(t *testing.T) {
 	admin.expect(204, "DELETE", "/.well-known/shares/"+strings.TrimPrefix(prefix, "/s/"), nil)
 	guest.expect(404, "GET", prefix+"/", nil)
 }
+
+// Guests without a session must not share upload state with the admin, in a
+// share of the root folder
+func TestShareRootUploadsSeparate(t *testing.T) {
+	dir := t.TempDir()
+	s, server := shareServerFor(t, dir)
+	admin := newClient(t, server)
+	admin.expect(303, "GET", "/.well-known/admin/"+s.state.AdminToken, nil)
+	u := "/.well-known/upload/a.jpg?size=10&mtime=1"
+	admin.expect(200, "PUT", u+"&offset=0", "hello")
+	for _, mode := range []string{"write", "dropbox"} {
+		prefix := createShare(admin, ".", mode)
+		if got := newClient(t, server).expect(200, "GET", prefix+u, nil); got != `{"offset":0}` {
+			t.Fatalf("%s guest sees the admin's upload: %s", mode, got)
+		}
+	}
+	admin.expect(200, "PUT", u+"&offset=5", "world")
+	prefix := createShare(admin, ".", "dropbox")
+	if got := newClient(t, server).expect(200, "GET", prefix+u, nil); got != `{"offset":0}` {
+		t.Fatalf("guest sees the admin's finished upload: %s", got)
+	}
+}

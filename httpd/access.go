@@ -166,7 +166,7 @@ func (a *access) partialPath(rel, key string, create bool) (string, error) {
 	if a.session != nil {
 		session = a.session.id
 	}
-	name := shortHash(a.rootPath, session, rel, key)
+	name := shortHash(a.prefix, a.rootPath, session, rel, key)
 	if a.partialDir != "" {
 		return filepath.Join(a.partialDir, name), nil
 	}
