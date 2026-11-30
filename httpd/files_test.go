@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // A test client, with its own cookies, of server.
@@ -214,4 +216,18 @@ func TestNoMultipartSpooling(t *testing.T) {
 	if entries, _ := os.ReadDir(os.Getenv("TMPDIR")); len(entries) != 0 {
 		t.Fatalf("left temporary files: %v", entries)
 	}
+}
+
+// FIFOs would block requests forever
+func TestFIFOs(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, "fifo"), 0644); err != nil {
+		t.Skip(err)
+	}
+	os.Symlink("fifo", filepath.Join(dir, "link"))
+	c := newClient(t, httpServer(t, dir, true))
+	c.http.Timeout = 5 * time.Second
+	c.expect(404, "GET", "/fifo", nil)
+	c.expect(404, "GET", "/link", nil)
+	c.expect(200, "GET", "/", nil)
 }

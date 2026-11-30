@@ -125,7 +125,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Request for invalid path", http.StatusBadRequest)
 		return
 	}
-	f, err := a.root.Open(rel)
+	f, err := openFile(a.root, rel)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -145,7 +145,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusMovedPermanently)
 			return
 		}
-		index, err := a.root.Open(path.Join(rel, "index.html"))
+		index, err := openFile(a.root, path.Join(rel, "index.html"))
 		if !a.indexHTML || err != nil {
 			listDirectory(w, a, rel, f)
 			return

@@ -25,6 +25,19 @@ func readOnlyHandler(h http.Handler) http.Handler {
 	})
 }
 
+// A file system that only opens regular files and directories. Anything
+// else, like a FIFO, would block the request forever.
+type regularOnly struct {
+	webdav.FileSystem
+}
+
+func (d regularOnly) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (webdav.File, error) {
+	if info, err := d.Stat(ctx, name); err == nil && !info.IsDir() && !info.Mode().IsRegular() {
+		return nil, os.ErrNotExist
+	}
+	return d.FileSystem.OpenFile(ctx, name, flag, perm)
+}
+
 type readOnlyDir struct {
 	webdav.Dir
 }

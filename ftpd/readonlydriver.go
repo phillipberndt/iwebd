@@ -15,7 +15,7 @@ var readOnly = errors.New("FTP server is read-only")
 
 // Driver for goftp that disallows mutating access.
 type readOnlyDriver struct {
-	server.Driver
+	*fileDriver
 }
 func (d *readOnlyDriver) DeleteDir(ctx *server.Context, path string) error { return readOnly; }
 func (d *readOnlyDriver) DeleteFile(ctx *server.Context, path string) error { return readOnly; }
@@ -33,6 +33,19 @@ func (d *fileDriver) DeleteDir(ctx *server.Context, path string) error {
 	return os.Remove(filepath.Join(d.root, filepath.Clean("/" + path)))
 }
 
+// Only send regular files. Opening anything else, like a FIFO, would block
+// the session forever.
+func (d *fileDriver) GetFile(ctx *server.Context, path string, offset int64) (int64, io.ReadCloser, error) {
+	info, err := os.Stat(filepath.Join(d.root, filepath.Clean("/" + path)))
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("Not a regular file")
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	return d.Driver.GetFile(ctx, path, offset)
+}
+
 // Create a new file-system backed driver instance for use by goftp.
 func newFileDriver(root string) (*fileDriver, error) {
 	child, err := file.NewDriver(root)
@@ -45,11 +58,9 @@ func newFileDriver(root string) (*fileDriver, error) {
 // Create a new file-system backed read-only driver instance
 // for use by goftp.
 func newReadOnlyDriver(root string) (*readOnlyDriver, error) {
-	child, err := file.NewDriver(root)
+	child, err := newFileDriver(root)
 	if err != nil {
 		return nil, err
 	}
-	return &readOnlyDriver{
-		Driver: child,
-	}, nil
+	return &readOnlyDriver{child}, nil
 }

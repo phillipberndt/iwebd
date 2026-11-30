@@ -30,7 +30,7 @@ func Serve(cmd *cobra.Command, args []string) {
 	}
 	h := &webdav.Handler{
 			Prefix:     "/",
-			FileSystem: fs,
+			FileSystem: regularOnly{fs},
 			LockSystem: webdav.NewMemLS(),
 			Logger:     nil,
 		}

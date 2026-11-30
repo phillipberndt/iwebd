@@ -76,6 +76,19 @@ func WithFixedAccess(h http.Handler, a *access) http.Handler {
 	})
 }
 
+// Open a regular file or directory. Refuses anything else, like FIFOs, which
+// would block the request forever.
+func openFile(root *os.Root, rel string) (*os.File, error) {
+	info, err := root.Stat(rel)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return nil, fs.ErrNotExist
+	}
+	return root.Open(rel)
+}
+
 // Clean a client supplied path, e.g. "/foo/bar/", into one relative to
 // access.root, e.g. "foo/bar". "" and "/" become ".". Returns false for paths
 // leaving the root, e.g. "../foo".
@@ -208,7 +221,7 @@ func numberedName(name string, i int) string {
 func (a *access) fragment(rel string, info fs.FileInfo) fileContentsFragment {
 	headerGetter := func() []byte {
 		var header [512]byte
-		fp, err := a.root.Open(rel)
+		fp, err := openFile(a.root, rel)
 		if err != nil {
 			return []byte{}
 		}
