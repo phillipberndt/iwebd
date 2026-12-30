@@ -2,26 +2,29 @@ name: Automated release
 on:
   release:
     types: [published]
+
+permissions:
+  contents: write
+
 jobs:
-  release-linux-amd64:
-    name: release linux/amd64
+  release-linux:
+    name: release linux/${{ matrix.goarch }}
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goarch: [amd64, arm64]
     steps:
-    - uses: actions/checkout@v2
-    - name: compile and release
-      uses: wangyoucao577/go-release-action@v1.20
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
       with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        goarch: amd64
-        goos: linux
-  release-linux-arm:
-    name: release linux/arm64
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v2
-    - name: compile and release
-      uses: wangyoucao577/go-release-action@v1.20
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        goarch: arm64
-        goos: linux
+        go-version-file: go.mod
+    - name: Build release binary
+      env:
+        GOOS: linux
+        GOARCH: ${{ matrix.goarch }}
+        CGO_ENABLED: 0
+      run: go build -trimpath -ldflags="-s -w" -o iwebd-linux-${{ matrix.goarch }} .
+    - name: Upload release binary
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: gh release upload "${{ github.event.release.tag_name }}" iwebd-linux-${{ matrix.goarch }}
