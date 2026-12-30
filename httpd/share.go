@@ -201,6 +201,24 @@ func (s *shareServer) expire() {
 	}
 }
 
+// The path a reverse proxy strips before passing requests on, from its
+// X-Forwarded-Prefix header, e.g. "/share" when the proxy serves
+// https://example.com/share/s/<token>/ from iwebd's /s/<token>/. Cookies need
+// it in their path, or the browser never sends them back. "" without the
+// header or when it is not a plain absolute path.
+func forwardedPrefix(r *http.Request) string {
+	p := strings.TrimSuffix(r.Header.Get("X-Forwarded-Prefix"), "/")
+	if !strings.HasPrefix(p, "/") || strings.Contains(p, "//") {
+		return ""
+	}
+	for _, c := range p {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("/-._~", c)) {
+			return ""
+		}
+	}
+	return p
+}
+
 func isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 }
@@ -438,7 +456,7 @@ func (s *shareServer) guestSession(w http.ResponseWriter, r *http.Request, token
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    id,
-		Path:     "/s/" + token + "/",
+		Path:     forwardedPrefix(r) + "/s/" + token + "/",
 		Expires:  share.Expires,
 		HttpOnly: true,
 		Secure:   isHTTPS(r),

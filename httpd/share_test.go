@@ -219,3 +219,35 @@ func TestSharePartials(t *testing.T) {
 		t.Fatalf("expected only the admin's partial upload, got %v", entries)
 	}
 }
+
+func TestShareCookieBehindProxy(t *testing.T) {
+	dir := t.TempDir()
+	s, server := shareServerFor(t, dir)
+	admin := newClient(t, server)
+	admin.expect(303, "GET", "/.well-known/admin/"+s.state.AdminToken, nil)
+	admin.expect(200, "POST", "/.well-known/mkdir", url.Values{"path": {"shared"}})
+	prefix := createShare(admin, "shared", "write")
+	for _, tc := range []struct{ header, path string }{
+		{"", prefix + "/"},
+		{"/share", "/share" + prefix + "/"},
+		{"/share/", "/share" + prefix + "/"},
+		{"/a b", prefix + "/"},
+		{"share", prefix + "/"},
+		{"//evil", prefix + "/"},
+	} {
+		req, _ := http.NewRequest("PUT", server.URL+prefix+"/.well-known/upload/x.txt?size=1&mtime=5&offset=0", strings.NewReader("x"))
+		if tc.header != "" {
+			req.Header.Set("X-Forwarded-Prefix", tc.header)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		cookies := res.Cookies()
+		if len(cookies) != 1 || cookies[0].Path != tc.path {
+			t.Errorf("X-Forwarded-Prefix %q: cookies %v, want path %s", tc.header, cookies, tc.path)
+		}
+		admin.expect(204, "POST", "/.well-known/delete", url.Values{"path": {"shared/x.txt"}})
+	}
+}
