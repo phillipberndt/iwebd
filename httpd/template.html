@@ -465,6 +465,33 @@ body.dragOver::after {
     background: var(--surface-container);
 }
 
+.notice {
+    margin: 8px 16px;
+    padding: 12px 16px;
+    border-radius: 16px;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+}
+
+.notice .text {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.notice-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+@media (min-width: 840px) {
+    .notice {
+        margin-right: 0;
+        margin-left: 0;
+    }
+}
+
 #upload-summary {
     font-weight: 500;
 }
@@ -833,6 +860,13 @@ dialog p {
     <span>or drop them here</span>
 </label>
 <label class="text-btn folder-link" for="folder-input" tabindex="0" hidden>Choose a folder instead</label>
+<section id="interrupted" class="notice" hidden>
+    <span class="text"></span>
+    <span class="notice-actions">
+        <button type="button" class="text-btn dismiss-interrupted">Dismiss</button>
+        <label class="text-btn" for="file-input" tabindex="0">Pick files</label>
+    </span>
+</section>
 <section id="uploads" aria-live="polite" hidden>
     <div id="upload-summary"></div>
     <div id="upload-progress">
@@ -1427,6 +1461,39 @@ dialog p {
     let running = 0;
     let wakeLock = null;
 
+    /* Unfinished uploads are remembered, so that after a reload the page can
+       ask for the files again; picking them resumes where they stopped. */
+    const storeKey = "iwebd-uploads:" + location.pathname;
+    const sameFile = (a, b) => a.path == b.path && a.size == b.size && a.mtime == b.mtime;
+    let interrupted = [];
+    try {
+        interrupted = JSON.parse(localStorage.getItem(storeKey) || "[]");
+    }
+    catch(err) {
+    }
+
+    function remember() {
+        const unfinished = uploads.filter(u => u.state != "done" && u.state != "aborted")
+            .map(u => ({path: u.relPath, size: u.file.size, mtime: u.file.lastModified}));
+        interrupted = interrupted.filter(i => !unfinished.some(u => sameFile(i, u)));
+        const notice = $("#interrupted");
+        notice.hidden = interrupted.length == 0;
+        notice.querySelector(".text").textContent = interrupted.length == 1 ?
+            `The upload of ${interrupted[0].path} didn't finish. Pick it again to continue.` :
+            `${interrupted.length} uploads didn't finish: ${interrupted.map(i => i.path).join(", ")}. Pick the files again to continue.`;
+        try {
+            const all = interrupted.concat(unfinished);
+            all.length ? localStorage.setItem(storeKey, JSON.stringify(all)) : localStorage.removeItem(storeKey);
+        }
+        catch(err) {
+        }
+    }
+    $("#interrupted .dismiss-interrupted").addEventListener("click", () => {
+        interrupted = [];
+        remember();
+    });
+    remember();
+
     function pump() {
         while(running < PARALLEL && queue.length > 0) {
             const upload = queue.shift();
@@ -1441,6 +1508,7 @@ dialog p {
     }
 
     function updateSummary() {
+        remember();
         const active = uploads.filter(u => u.state != "aborted");
         const done = active.filter(u => u.state == "done").length;
         const failed = active.filter(u => u.state == "failed").length;
@@ -1473,7 +1541,16 @@ dialog p {
             wakeLock = null;
         }
     }
-    document.addEventListener("visibilitychange", updateWakeLock);
+    document.addEventListener("visibilitychange", () => {
+        updateWakeLock();
+        if(document.visibilityState == "visible") {
+            /* Phones suspend background tabs. Retry waiting uploads right
+               away, and restart requests that stalled meanwhile. */
+            for(const upload of uploads) {
+                upload.resume();
+            }
+        }
+    });
     window.addEventListener("beforeunload", (e) => {
         if(running > 0 || queue.length > 0) {
             e.preventDefault();
@@ -1520,6 +1597,7 @@ dialog p {
                 const req = this.req = new XMLHttpRequest();
                 req.open(method, url);
                 req.upload.onprogress = (e) => this.progress(offset + e.loaded);
+                this.lastActivity = Date.now();
                 req.onload = () => {
                     let json = null;
                     try {
@@ -1540,12 +1618,27 @@ dialog p {
             });
         }
 
-        /* A sleep that abort() cuts short */
+        /* Continue now if waiting to retry, or if the request in flight made no
+           progress for a while */
+        resume() {
+            if(this.state != "running") {
+                return;
+            }
+            if(this.wake) {
+                this.wake();
+            }
+            else if(Date.now() - this.lastActivity > 10000) {
+                this.stalled = true;
+                this.req?.abort();
+            }
+        }
+
+        /* A sleep that abort() and resume() cut short */
         pause(ms) {
             return new Promise(resolve => {
                 this.wake = resolve;
                 setTimeout(resolve, ms);
-            });
+            }).then(() => { this.wake = null; });
         }
 
         async run() {
@@ -1572,6 +1665,11 @@ dialog p {
                     if(this.state != "running") {
                         return;
                     }
+                    if(this.stalled) {
+                        this.stalled = false;
+                        offset = null;
+                        continue;
+                    }
                     if(err.status == 409 && err.json) {
                         /* Out of sync with the server, or an earlier attempt still running */
                         offset = err.json.offset;
@@ -1597,6 +1695,7 @@ dialog p {
 
         progress(sent) {
             this.sent = sent;
+            this.lastActivity = Date.now();
             this.progressBar.value = this.file.size ? sent * 1000 / this.file.size : 1000;
             this.message.textContent = humanSize(sent) + " / " + humanSize(this.file.size);
             updateSummary();
