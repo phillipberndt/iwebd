@@ -316,7 +316,16 @@ main {
 }
 
 /* Selection */
-body:not(.selecting) #files .check {
+#files .more {
+    display: none;
+    margin: 0 -8px 0 0;
+}
+
+.js #files .more {
+    display: inline-flex;
+}
+
+.selecting #files .more, body:not(.selecting) #files .check {
     display: none;
 }
 
@@ -627,6 +636,90 @@ dialog {
     box-shadow: var(--shadow-3);
 }
 
+#row-menu {
+    width: min(360px, calc(100vw - 32px));
+    padding: 8px 0;
+}
+
+.sheet-head {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 24px 12px;
+    border-bottom: 1px solid var(--outline-variant);
+}
+
+.sheet-head img {
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+}
+
+.sheet-head .name {
+    overflow: hidden;
+    font-size: 16px;
+    line-height: 24px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sheet-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    height: 56px;
+    padding: 0 24px;
+    border: 0;
+    background: none;
+    color: var(--on-surface);
+    font-size: 16px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sheet-item svg {
+    color: var(--on-surface-variant);
+}
+
+.sheet-item:hover, .sheet-item:focus-visible {
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
+
+/* Bottom sheets on phones */
+@media (max-width: 599px) {
+    dialog.sheet, #row-menu {
+        width: 100%;
+        max-width: 100%;
+        max-height: 90vh;
+        margin: auto 0 0;
+        padding-bottom: calc(16px + var(--safe-bottom));
+        border-radius: 28px 28px 0 0;
+        animation: sheet-in .2s ease-out;
+    }
+
+    dialog.sheet::before {
+        content: "";
+        display: block;
+        width: 32px;
+        height: 4px;
+        margin: 8px auto 16px;
+        border-radius: 2px;
+        background: var(--on-surface-variant);
+        opacity: .4;
+    }
+
+    #share-dialog.sheet::before {
+        margin-top: -8px;
+    }
+}
+
+@keyframes sheet-in {
+    from {
+        transform: translateY(100%);
+    }
+}
+
 dialog::backdrop {
     background: rgb(0 0 0 / .32);
 }
@@ -840,6 +933,7 @@ dialog p {
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
     <symbol id="i-delete" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
     <symbol id="i-retry" viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></symbol>
 </svg>
 
@@ -899,6 +993,7 @@ dialog p {
     <li data-name="{{$file.Name}}"{{if $file.Dir}} data-dir{{end}}{{if $file.Modifiable}} data-modifiable{{end}}>
         <span class="check"><input type="checkbox" class="select" tabindex="-1" aria-label="Select"></span>
         <a href="./{{$file.Link}}"><img src="{{$root}}{{$file.Icon}}" alt=""><span class="text"><span class="name">{{$file.Name}}</span><span class="annotation">{{$file.Annotation}}</span></span></a>
+        <button class="icon-btn more" title="More" aria-label="More"><svg><use href="#i-more"/></svg></button>
     </li>
 {{- end -}}
 </ul>
@@ -907,6 +1002,7 @@ dialog p {
     <li>
         <span class="check"><input type="checkbox" class="select" tabindex="-1" aria-label="Select"></span>
         <a href=""><img src="" alt=""><span class="text"><span class="name"></span><span class="annotation"></span></span></a>
+        <button class="icon-btn more" title="More" aria-label="More"><svg><use href="#i-more"/></svg></button>
     </li>
 </template>
 {{else}}
@@ -957,6 +1053,16 @@ dialog p {
 </div>
 {{end}}
 
+{{if not .DropBox}}
+<dialog id="row-menu" class="sheet">
+    <div class="sheet-head"><img src="" alt=""><span class="name"></span></div>
+    <button class="sheet-item" data-action="download"><svg><use href="#i-download"/></svg>Download</button>
+    <button class="sheet-item" data-action="rename"><svg><use href="#i-edit"/></svg>Rename</button>
+    <button class="sheet-item" data-action="delete"><svg><use href="#i-delete"/></svg>Delete</button>
+    <button class="sheet-item" data-action="select"><svg><use href="#i-select"/></svg>Select</button>
+</dialog>
+{{end}}
+
 <dialog id="ask-dialog">
     <form method="dialog">
         <h2></h2>
@@ -970,7 +1076,7 @@ dialog p {
 </dialog>
 
 {{if .Admin}}
-<dialog id="share-dialog">
+<dialog id="share-dialog" class="sheet">
     <form id="share-form">
         <h2>Share this folder</h2>
         <label class="field"><span>Name</span><input name="name" value="{{.FolderName}}" required></label>
@@ -1333,6 +1439,11 @@ dialog p {
             if(!li) {
                 return;
             }
+            if(e.target.closest(".more")) {
+                e.preventDefault();
+                openMenu(li);
+                return;
+            }
             if(longPressed) {
                 e.preventDefault();
                 longPressed = false;
@@ -1360,6 +1471,47 @@ dialog p {
             }
             lastClicked = li;
             updateBar();
+        });
+
+        /* Per row menu, a bottom sheet on phones */
+        const menu = $("#row-menu");
+        let menuRow = null;
+        function openMenu(li) {
+            menuRow = li;
+            menu.querySelector("img").src = li.querySelector("img").src;
+            menu.querySelector(".name").textContent = li.dataset.name;
+            const modifiable = cfg.write && li.hasAttribute("data-modifiable");
+            menu.querySelector("[data-action=rename]").hidden = !modifiable;
+            menu.querySelector("[data-action=delete]").hidden = !modifiable;
+            menu.showModal();
+        }
+        menu.addEventListener("click", (e) => {
+            /* A click on the backdrop closes it */
+            const box = menu.getBoundingClientRect();
+            if(e.clientY < box.top || e.clientY > box.bottom || e.clientX < box.left || e.clientX > box.right) {
+                menu.close();
+                return;
+            }
+            const action = e.target.closest("button")?.dataset.action;
+            if(!action) {
+                return;
+            }
+            menu.close();
+            if(action == "download") {
+                download([menuRow]);
+            }
+            else if(action == "rename") {
+                renameRow(menuRow);
+            }
+            else if(action == "delete") {
+                deleteRows([menuRow]);
+            }
+            else if(action == "select") {
+                setSelecting(true);
+                select(menuRow, true);
+                lastClicked = menuRow;
+                updateBar();
+            }
         });
 
         bar.addEventListener("click", async (e) => {
