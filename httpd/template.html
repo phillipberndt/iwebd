@@ -686,6 +686,10 @@ dialog {
     background: color-mix(in srgb, var(--on-surface) 8%, transparent);
 }
 
+.sheet-drag {
+    display: none;
+}
+
 /* Bottom sheets on phones */
 @media (max-width: 599px) {
     dialog.sheet, #row-menu {
@@ -698,18 +702,34 @@ dialog {
         animation: sheet-in .2s ease-out;
     }
 
-    dialog.sheet::before {
+    .sheet-drag {
+        display: flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 24px;
+        margin: 0 auto;
+        touch-action: none;
+        cursor: grab;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+
+    .sheet-drag::before {
         content: "";
-        display: block;
         width: 32px;
         height: 4px;
-        margin: 8px auto 16px;
         border-radius: 2px;
         background: var(--on-surface-variant);
         opacity: .4;
     }
 
-    #share-dialog.sheet::before {
+    #row-menu .sheet-drag {
+        margin-top: 8px;
+    }
+
+    #share-dialog .sheet-drag {
         margin-top: -8px;
     }
 }
@@ -1055,6 +1075,7 @@ dialog p {
 
 {{if not .DropBox}}
 <dialog id="row-menu" class="sheet">
+    <div class="sheet-drag" role="separator" aria-label="Resize or close sheet" aria-orientation="horizontal" tabindex="0"></div>
     <div class="sheet-head"><img src="" alt=""><span class="name"></span></div>
     <button class="sheet-item" data-action="download"><svg><use href="#i-download"/></svg>Download</button>
     <button class="sheet-item" data-action="rename"><svg><use href="#i-edit"/></svg>Rename</button>
@@ -1077,6 +1098,7 @@ dialog p {
 
 {{if .Admin}}
 <dialog id="share-dialog" class="sheet">
+    <div class="sheet-drag" role="separator" aria-label="Resize or close sheet" aria-orientation="horizontal" tabindex="0"></div>
     <form id="share-form">
         <h2>Share this folder</h2>
         <label class="field"><span>Name</span><input name="name" value="{{.FolderName}}" required></label>
@@ -1126,6 +1148,93 @@ dialog p {
     const here = cfg.dir.replace(/^\/+|\/+$/g, "");
     const pathOf = (name) => here ? here + "/" + name : name;
     const setIcon = (button, icon) => button.querySelector("use").setAttribute("href", "#i-" + icon);
+
+    /* The real handle on phone bottom sheets owns drag gestures. This keeps
+       touch panning from scrolling or selecting the inert background files. */
+    function makeSheetDraggable(dialog) {
+        const handle = dialog.querySelector(".sheet-drag");
+        if(!handle) {
+            return;
+        }
+        const phone = matchMedia("(max-width: 599px)");
+        let pointerId = null;
+        let startY = 0;
+        let startHeight = 0;
+        let height = 0;
+        const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+
+        handle.addEventListener("pointerdown", (e) => {
+            if(!phone.matches || e.pointerType == "mouse" && e.button != 0) {
+                return;
+            }
+            e.preventDefault();
+            pointerId = e.pointerId;
+            startY = e.clientY;
+            startHeight = dialog.getBoundingClientRect().height;
+            height = startHeight;
+            dialog.style.height = startHeight + "px";
+            handle.setPointerCapture(pointerId);
+        });
+        handle.addEventListener("pointermove", (e) => {
+            if(pointerId !== e.pointerId) {
+                return;
+            }
+            e.preventDefault();
+            const maxHeight = Math.floor(innerHeight * 0.9);
+            height = clamp(startHeight - (e.clientY - startY), 120, maxHeight);
+            dialog.style.height = height + "px";
+            handle.setAttribute("aria-valuemin", "120");
+            handle.setAttribute("aria-valuemax", String(maxHeight));
+            handle.setAttribute("aria-valuenow", String(Math.round(height)));
+        });
+        const finishDrag = (e) => {
+            if(pointerId !== e.pointerId) {
+                return;
+            }
+            pointerId = null;
+            const draggedDown = startHeight - height;
+            if(draggedDown >= 120 || draggedDown >= startHeight * .35 || height <= 160) {
+                dialog.close();
+            }
+        };
+        handle.addEventListener("pointerup", finishDrag);
+        handle.addEventListener("pointercancel", (e) => {
+            if(pointerId === e.pointerId) {
+                pointerId = null;
+                dialog.style.height = "";
+            }
+        });
+        handle.addEventListener("keydown", (e) => {
+            if(!phone.matches) {
+                return;
+            }
+            if(e.key == "Enter" || e.key == " ") {
+                e.preventDefault();
+                dialog.close();
+            }
+            else if(e.key == "ArrowDown" || e.key == "ArrowUp") {
+                e.preventDefault();
+                const current = dialog.getBoundingClientRect().height;
+                const maxHeight = Math.floor(innerHeight * 0.9);
+                const next = clamp(current + (e.key == "ArrowDown" ? -40 : 40), 120, maxHeight);
+                if(next <= 160 && e.key == "ArrowDown") {
+                    dialog.close();
+                }
+                else {
+                    dialog.style.height = next + "px";
+                    handle.setAttribute("aria-valuemin", "120");
+                    handle.setAttribute("aria-valuemax", String(maxHeight));
+                    handle.setAttribute("aria-valuenow", String(Math.round(next)));
+                }
+            }
+        });
+        dialog.addEventListener("close", () => {
+            pointerId = null;
+            dialog.style.height = "";
+        });
+    }
+
+    document.querySelectorAll("dialog.sheet, #row-menu").forEach(makeSheetDraggable);
 
     /* Material dialog in place of prompt() and confirm(). Resolves to the
        entered text, to true if confirmed without a text field, or to null. */
