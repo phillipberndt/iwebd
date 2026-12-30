@@ -56,7 +56,18 @@ type recentUpload struct {
 //	POST /.well-known/mkdir               path=<new dir>
 //	POST /.well-known/rename              path=<old>&name=<new base name>
 //	POST /.well-known/delete              path=<file or dir>
-func NewFileHandler() *http.ServeMux {
+type fileHandler struct {
+	*http.ServeMux
+}
+
+func (h *fileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if redirectCleanURLPath(w, r) {
+		return
+	}
+	h.ServeMux.ServeHTTP(w, r)
+}
+
+func NewFileHandler() *fileHandler {
 	m := http.NewServeMux()
 	m.HandleFunc("/.well-known/icons/", ServeIcon)
 	m.HandleFunc("/.well-known/archive/", archive)
@@ -66,7 +77,7 @@ func NewFileHandler() *http.ServeMux {
 	m.HandleFunc("POST /.well-known/rename", rename)
 	m.HandleFunc("POST /.well-known/delete", remove)
 	m.HandleFunc("/", serve)
-	return m
+	return &fileHandler{ServeMux: m}
 }
 
 func shortHash(parts ...string) string {
@@ -155,7 +166,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 			// Relative, so that this works below a share's prefix, and with
 			// "./" so that a colon in the name isn't read as URL scheme
 			w.Header().Set("Location", "./"+url.PathEscape(path.Base(r.URL.Path))+"/")
-			w.WriteHeader(http.StatusMovedPermanently)
+			w.WriteHeader(http.StatusTemporaryRedirect)
 			return
 		}
 		index, err := openFile(a.root, path.Join(rel, "index.html"))
