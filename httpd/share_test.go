@@ -251,3 +251,38 @@ func TestShareCookieBehindProxy(t *testing.T) {
 		admin.expect(204, "POST", "/.well-known/delete", url.Values{"path": {"shared/x.txt"}})
 	}
 }
+
+// The page's first uploads run in parallel, and must still share a session
+func TestShareParallelFirstUploads(t *testing.T) {
+	dir := t.TempDir()
+	s, server := shareServerFor(t, dir)
+	admin := newClient(t, server)
+	admin.expect(303, "GET", "/.well-known/admin/"+s.state.AdminToken, nil)
+	prefix := createShare(admin, ".", "dropbox")
+	guest := newClient(t, server)
+	guest.expect(200, "GET", prefix+"/", nil)
+	done := make(chan bool)
+	for _, name := range []string{"a", "b", "c"} {
+		go func() {
+			req, _ := http.NewRequest("PUT", server.URL+prefix+"/.well-known/upload/"+name+"?size=1&mtime=1&offset=0", strings.NewReader("x"))
+			res, err := guest.http.Do(req)
+			if err == nil {
+				res.Body.Close()
+			}
+			done <- err == nil && res.StatusCode == 200
+		}()
+	}
+	for range 3 {
+		if !<-done {
+			t.Fatal("upload failed")
+		}
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		guest.expect(204, "POST", prefix+"/.well-known/delete", url.Values{"path": {name}})
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.state.Sessions) != 1 {
+		t.Fatalf("expected one session, got %d", len(s.state.Sessions))
+	}
+}

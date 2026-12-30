@@ -400,8 +400,13 @@ func (s *shareServer) serveGuest(files http.Handler) http.HandlerFunc {
 			title:      share.Name,
 		}
 		if a.write {
+			// Hand out the session cookie with the page already: the page
+			// starts several uploads at once, which would otherwise each
+			// start a session of their own. The session is only stored once
+			// the guest created something.
 			rel := strings.TrimPrefix(r.URL.Path, prefix)
-			create := (r.Method == http.MethodPut && strings.HasPrefix(rel, "/.well-known/upload/")) ||
+			create := (r.Method == http.MethodGet && !strings.HasPrefix(rel, "/.well-known/")) ||
+				(r.Method == http.MethodPut && strings.HasPrefix(rel, "/.well-known/upload/")) ||
 				(r.Method == http.MethodPost && (rel == "/.well-known/upload" || rel == "/.well-known/mkdir"))
 			a.session = s.guestSession(w, r, token, share, create)
 		}
