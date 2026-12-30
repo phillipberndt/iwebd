@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 )
 
 //go:embed template.html
@@ -29,7 +30,7 @@ type fileContentsFragment struct {
 // Settings for the page's JavaScript, e.g.
 //
 //	{"root": "./..", "dir": "/photos/", "folderIcon": "/.well-known/icons/folder.png",
-//	 "write": true, "admin": false, "dropBox": false}
+//	 "write": true, "admin": false, "dropBox": false, "expires": "2026-12-01T11:42:00Z"}
 type pageConfig struct {
 	// URL of "/", relative to the page
 	Root string `json:"root"`
@@ -39,6 +40,8 @@ type pageConfig struct {
 	Write      bool   `json:"write"`
 	Admin      bool   `json:"admin"`
 	DropBox    bool   `json:"dropBox"`
+	// For share guests, when their link stops working
+	Expires string `json:"expires,omitempty"`
 }
 
 // Used for displaying a directory index, or with dropBox the drop box page.
@@ -117,6 +120,9 @@ func renderDirectoryIndexPage(a *access, dirName string, files []fileContentsFra
 			Admin:      a.admin,
 			DropBox:    dropBox,
 		},
+	}
+	if !a.expires.IsZero() {
+		input.Config.Expires = a.expires.Format(time.RFC3339)
 	}
 
 	builder := strings.Builder{}

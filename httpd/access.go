@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"go.pberndt.com/iwebd/util"
 )
@@ -53,6 +54,8 @@ type access struct {
 
 	// Name of "/" in the breadcrumbs, e.g. "root" or the share's name.
 	title string
+	// When the share link stops working, for share guests. Zero otherwise.
+	expires time.Time
 	// Non-nil for share guests with write access. Guests never overwrite
 	// existing files, and can only rename and delete what they created.
 	session *guestSession

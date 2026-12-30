@@ -398,6 +398,7 @@ func (s *shareServer) serveGuest(files http.Handler) http.HandlerFunc {
 			showHidden: true,
 			sandbox:    true,
 			title:      share.Name,
+			expires:    share.Expires,
 		}
 		if a.write {
 			// Hand out the session cookie with the page already: the page
