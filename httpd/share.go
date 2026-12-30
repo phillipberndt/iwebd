@@ -651,6 +651,9 @@ func (s *shareServer) handler() http.Handler {
 	m.Handle("/", s.serveAdmin(files))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		if redirectCleanURLPath(w, r) {
+			return
+		}
 		m.ServeHTTP(w, r)
 	})
 }

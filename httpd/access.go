@@ -108,6 +108,29 @@ func cleanRel(p string) (string, bool) {
 	return p, filepath.IsLocal(p)
 }
 
+// redirectCleanURLPath replaces the canonical redirect performed by net/http
+// ServeMux with a Temporary Redirect. ServeMux otherwise returns a cached
+// 301 for dot segments and duplicate slashes, including on upload requests.
+func redirectCleanURLPath(w http.ResponseWriter, r *http.Request) bool {
+	cleaned := path.Clean(r.URL.Path)
+	if strings.HasSuffix(r.URL.Path, "/") && cleaned != "/" {
+		cleaned += "/"
+	}
+	if strings.Contains(r.URL.Path, "/../") &&
+		strings.HasPrefix(cleaned, "/s/") &&
+		strings.Count(strings.Trim(cleaned, "/"), "/") == 1 {
+		cleaned += "/"
+	}
+	if cleaned == r.URL.Path {
+		return false
+	}
+	u := *r.URL
+	u.Path = cleaned
+	u.RawPath = ""
+	http.Redirect(w, r, u.RequestURI(), http.StatusTemporaryRedirect)
+	return true
+}
+
 // Whether the client may rename or delete rel, including everything below it.
 func (a *access) mayModify(rel string) bool {
 	if !a.write || rel == "." {
