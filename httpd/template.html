@@ -1680,7 +1680,19 @@ dialog p {
             while(this.state == "running") {
                 try {
                     if(offset === null) {
-                        offset = (await this.send("GET", this.url(""), null, 0)).offset;
+                        let res = await this.send("GET", this.url(""), null, 0);
+                        if(res.exists) {
+                            /* Skip files that are there already */
+                            const hash = await this.sha256();
+                            if(hash) {
+                                res = await this.send("GET", this.url("&sha256=" + hash), null, 0);
+                            }
+                        }
+                        if(res.path) {
+                            this.uploadDone(res, "Already uploaded");
+                            return;
+                        }
+                        offset = res.offset;
                     }
                     chunk = this.file.slice(offset, offset + chunkSize);
                     const res = await this.send("PUT", this.url("&offset=" + offset), chunk, offset);
@@ -1723,6 +1735,18 @@ dialog p {
             }
         }
 
+        /* Hex SHA-256 of the file, or null for large files, which would take
+           too much memory, and outside of secure contexts, which lack the
+           crypto API */
+        async sha256() {
+            if(!crypto.subtle || this.file.size > 256 << 20) {
+                return null;
+            }
+            this.message.textContent = "Checking…";
+            const hash = await crypto.subtle.digest("SHA-256", await this.file.arrayBuffer());
+            return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, "0")).join("");
+        }
+
         progress(sent) {
             this.sent = sent;
             this.lastActivity = Date.now();
@@ -1731,7 +1755,7 @@ dialog p {
             updateSummary();
         }
 
-        uploadDone(res) {
+        uploadDone(res, message = "Upload complete") {
             this.state = "done";
             this.progress(this.file.size);
             if(cfg.dropBox) {
@@ -1740,7 +1764,7 @@ dialog p {
             else if(res.top) {
                 addRow(res.top);
             }
-            this.endWith("Upload complete");
+            this.endWith(message);
         }
 
         fail(msg) {

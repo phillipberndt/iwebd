@@ -95,6 +95,29 @@ func formValue(r *http.Request, key string) string {
 	return r.PostForm.Get(key)
 }
 
+// Stat rel, or fail if there is no root, as for a drop box guest that has not
+// uploaded yet
+func statFile(root *os.Root, rel string) (fs.FileInfo, error) {
+	if root == nil {
+		return nil, fs.ErrNotExist
+	}
+	return root.Stat(rel)
+}
+
+// Hex SHA-256 of the regular file rel, "" if it can't be read
+func fileSHA256(root *os.Root, rel string) string {
+	f, err := openFile(root, rel)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 func forbidden(w http.ResponseWriter) {
 	http.Error(w, "Forbidden", http.StatusForbidden)
 }
@@ -294,6 +317,7 @@ func archive(w http.ResponseWriter, r *http.Request) {
 // Reply of uploadChunk, e.g.
 //
 //	{"offset": 8388608}
+//	{"offset": 0, "exists": true}
 //	{"offset": 12345678, "path": "photos/a (1).jpg", "file": {...}, "top": {...}}
 type uploadStatus struct {
 	// Bytes the server has
@@ -305,6 +329,8 @@ type uploadStatus struct {
 	// Once complete: listing entry for what contains the file in the
 	// ?base= directory, e.g. the folder of a folder upload
 	Top *fileContentsFragment `json:"top,omitempty"`
+	// GET without progress: a file of the same name and size exists already
+	Exists bool `json:"exists,omitempty"`
 }
 
 // Resumable upload of one file.
@@ -313,6 +339,10 @@ type uploadStatus struct {
 // parameters. GET returns the bytes received so far. PUT with ?offset= equal
 // to that appends the request body. Once all bytes are there the file is moved
 // into place. A mismatching offset gets 409 with the actual offset.
+//
+// If a file of the same name and size exists already, GET says so. GET with
+// ?sha256= of the file then answers as for a completed upload if the
+// existing file has the same contents, so that it needn't be sent again.
 func uploadChunk(w http.ResponseWriter, r *http.Request) {
 	a := accessOf(r)
 	if !a.write {
@@ -354,7 +384,19 @@ func uploadChunk(w http.ResponseWriter, r *http.Request) {
 		offset = info.Size()
 	}
 	if r.Method == http.MethodGet {
-		writeJSON(w, http.StatusOK, uploadStatus{Offset: offset})
+		status := uploadStatus{Offset: offset}
+		if info, err := statFile(a.root, rel); offset == 0 && err == nil && info.Mode().IsRegular() && info.Size() == size {
+			status.Exists = true
+			if want := q.Get("sha256"); want != "" && want == fileSHA256(a.root, rel) {
+				status = uploadStatus{Offset: size, Path: rel}
+				f := a.fragment(rel, info)
+				status.File = &f
+				if base, ok := cleanRel(q.Get("base")); ok {
+					status.Top = a.topFragment(base, rel)
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, status)
 		return
 	}
 	if _, busy := uploadsInProgress.LoadOrStore(partial, true); busy {

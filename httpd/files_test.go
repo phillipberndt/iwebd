@@ -1,6 +1,8 @@
 package httpd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -233,4 +235,25 @@ func TestFIFOs(t *testing.T) {
 	c.expect(404, "GET", "/fifo", nil)
 	c.expect(404, "GET", "/link", nil)
 	c.expect(200, "GET", "/", nil)
+}
+
+// Files that are there already needn't be sent again
+func TestUploadExisting(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello"), 0644)
+	c := newClient(t, httpServer(t, dir, true))
+	u := "/.well-known/upload/a.txt?size=5&mtime=1"
+	if got := c.expect(200, "GET", u, nil); got != `{"offset":0,"exists":true}` {
+		t.Fatalf("same name and size: %s", got)
+	}
+	if got := c.expect(200, "GET", "/.well-known/upload/a.txt?size=6&mtime=1", nil); got != `{"offset":0}` {
+		t.Fatalf("other size: %s", got)
+	}
+	if got := c.expect(200, "GET", u+"&sha256="+strings.Repeat("0", 64), nil); got != `{"offset":0,"exists":true}` {
+		t.Fatalf("other contents: %s", got)
+	}
+	hash := sha256.Sum256([]byte("hello"))
+	if got := c.expect(200, "GET", u+"&sha256="+hex.EncodeToString(hash[:]), nil); !strings.Contains(got, `"path":"a.txt"`) {
+		t.Fatalf("same contents: %s", got)
+	}
 }
